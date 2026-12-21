@@ -237,7 +237,7 @@ def main():
     s.add_argument("--include-low-skill", action="store_true")
     u = sub.add_parser("update", help="scheduled job: refresh + project + odds + rebuild site")
     u.add_argument("--odds", default="api", help="api | none | demo | path/to/odds.csv")
-    u.add_argument("--books"); u.add_argument("--odds-days", type=float, default=float(os.environ.get("ODDS_DAYS") or 1),
+    u.add_argument("--books"); u.add_argument("--odds-days", type=float, default=float((os.environ.get("ODDS_DAYS") or "").strip() or 1),
                                                 help="only pull fresh odds for games kicking off within N days")
     u.add_argument("--model-weight", type=float, default=0.4)
     u.add_argument("--min-ev", type=float, default=0.0)

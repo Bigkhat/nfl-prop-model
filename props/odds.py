@@ -63,9 +63,11 @@ def _get(path: str, **params):
 def fetch_api(regions="us", bookmakers=None, markets=None, event_filter=None) -> pd.DataFrame:
     """Each (event x market x region) costs API credits; narrow with bookmakers/markets.
     Env overrides: ODDS_BOOKS (comma list), ODDS_MARKETS (comma list of odds-api keys)."""
-    bookmakers = bookmakers or os.environ.get("ODDS_BOOKS") or None
-    if not markets and os.environ.get("ODDS_MARKETS"):
-        markets = os.environ["ODDS_MARKETS"].split(",")
+    def _env_list(name):  # tolerate spaces / line breaks pasted into GitHub variables
+        return [x.strip().lower() for x in os.environ.get(name, "").replace("\n", ",").split(",") if x.strip()]
+    bookmakers = bookmakers or ",".join(_env_list("ODDS_BOOKS")) or None
+    if not markets and _env_list("ODDS_MARKETS"):
+        markets = _env_list("ODDS_MARKETS")
     if "ODDS_API_KEY" not in os.environ:
         raise SystemExit("Set ODDS_API_KEY (free key at the-odds-api.com) or pass --odds FILE.csv")
     events = _get(f"/sports/{SPORT}/events")
