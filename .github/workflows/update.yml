@@ -28,9 +28,6 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -71,9 +68,18 @@ jobs:
           git diff --cached --quiet || git commit -m "Update props $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
 
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+
+  # Separate job: if Pages isn't enabled (or the plan doesn't allow it on a private
+  # repo) only this job fails; the data update above is already committed.
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
