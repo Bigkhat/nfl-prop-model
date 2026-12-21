@@ -165,22 +165,34 @@ HIST_COL = {"pass_yds": "passing_yards", "pass_att": "attempts", "pass_cmp": "co
             "rec_yds": "receiving_yards"}
 
 
+def with_combos(st: pd.DataFrame) -> pd.DataFrame:
+    return st.assign(rush_rec_yds=st.rushing_yards + st.receiving_yards,
+                     pass_rush_yds=st.passing_yards + st.rushing_yards,
+                     anytime_td=(st.rushing_tds + st.receiving_tds).astype(float))
+
+
 def add_history(df, st):
-    st = st.sort_values("gidx")
-    st = st.assign(rush_rec_yds=st.rushing_yards + st.receiving_yards,
-                   pass_rush_yds=st.passing_yards + st.rushing_yards,
-                   anytime_td=((st.rushing_tds + st.receiving_tds) > 0).astype(int))
-    last10 = st.groupby("player_id").tail(10)
-    hr5, hr10, avg = [], [], []
+    """Hit rates at each offered line: last 5 / last 10 games, and this season
+    (hits / games played, e.g. 4/12).  `st` must hold only games before this week."""
+    st = with_combos(st.sort_values("gidx"))
+    logs = {pid: g for pid, g in st.groupby("player_id")}
+    hr5, hr10, avg, sk, sn = [], [], [], [], []
     for r in df.itertuples(index=False):
-        h = last10[last10.player_id == r.player_id]
+        h = logs.get(r.player_id)
         col = HIST_COL.get(r.stat, r.stat)
-        if h.empty or col not in h:
-            hr5.append(np.nan); hr10.append(np.nan); avg.append(np.nan); continue
-        v = h[col].values
-        hit = (v > r.line) if r.side == "over" else (v < r.line)
+        if h is None or col not in h:
+            hr5.append(np.nan); hr10.append(np.nan); avg.append(np.nan); sk.append(np.nan); sn.append(np.nan)
+            continue
+        season = int(str(r.game_id)[:4])
+        hs = h[h.season == season][col].values
+        v = h[col].values[-10:]
+        line = 0.5 if r.stat == "anytime_td" else r.line
+        hit = (v > line) if r.side == "over" else (v < line)
+        hit_s = (hs > line) if r.side == "over" else (hs < line)
         hr5.append(hit[-5:].mean()); hr10.append(hit.mean()); avg.append(v.mean())
+        sk.append(int(hit_s.sum())); sn.append(len(hs))
     df["hit_l5"], df["hit_l10"], df["avg_l10"] = hr5, hr10, avg
+    df["szn_hits"], df["szn_games"] = sk, sn
     return df
 
 

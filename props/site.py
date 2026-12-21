@@ -89,7 +89,7 @@ def _offers_payload(ranked: dict) -> list[dict]:
     d = ranked["all"]
     keep = ["game_id", "player_id", "player", "team", "opp", "position", "stat", "side", "line",
             "price", "book", "alt", "p", "p_model", "p_model_base", "p_market", "market_src", "edge", "ev",
-            "kelly_q", "hit_l5", "hit_l10", "avg_l10", "low_skill"]
+            "kelly_q", "hit_l5", "hit_l10", "avg_l10", "szn_hits", "szn_games", "low_skill"]
     rows = d[[c for c in keep if c in d]].to_dict("records")
     for r in rows:
         r["key"] = _offer_key(r)
@@ -136,7 +136,22 @@ def game_rows(games: pd.DataFrame, env_by_game: dict, injuries: pd.DataFrame, no
     return rows
 
 
-def player_rows(meta: pd.DataFrame) -> list[dict]:
+LOG_STATS = list(pricing.HIST_COL) + ["rush_rec_yds", "pass_rush_yds", "anytime_td"]
+
+
+def season_logs(season: int, week: int, pids) -> dict:
+    """This season's per-game values for each player, games before this week."""
+    st = data.stats(season)
+    st = pricing.with_combos(st[(st.season == season) & (st.week < week) & st.player_id.isin(set(pids))]
+                             .sort_values("gidx"))
+    out = {}
+    for pid, g in st.groupby("player_id"):
+        out[pid] = {s: [round(float(x), 1) for x in g[pricing.HIST_COL.get(s, s)]] for s in LOG_STATS}
+    return out
+
+
+def player_rows(meta: pd.DataFrame, logs: dict | None = None) -> list[dict]:
+    logs = logs or {}
     rows = []
     for m in meta.to_dict("records"):
         rows.append(dict(
@@ -148,7 +163,7 @@ def player_rows(meta: pd.DataFrame) -> list[dict]:
             inj_detail=m.get("inj_detail") if isinstance(m.get("inj_detail"), str) else None,
             notes=m.get("notes") or None,
             med={k[4:]: m[k] for k in m if k.startswith("med_") and m[k] is not None and not pd.isna(m[k])},
-            p_td=m.get("p_td"),
+            p_td=m.get("p_td"), log=logs.get(m["player_id"]),
         ))
     return rows
 
@@ -268,7 +283,7 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
     else:
         week_picks_prev = []
     if len(meta):
-        doc["players"] += player_rows(meta)
+        doc["players"] += player_rows(meta, season_logs(season, week, meta.player_id.unique()))
         doc["ladders"].update(ladders(sims))
     if ranked_week is not None:
         doc["offers"] += _offers_payload(ranked_week)

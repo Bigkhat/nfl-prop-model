@@ -75,6 +75,7 @@ const pct=(x,d=1)=>x==null?"–":(100*x).toFixed(d)+"%";
 const sgn=x=>x==null?"–":(x>=0?"+":"")+(100*x).toFixed(1)+"%";
 const am=p=>p>0?"+"+p:""+p;
 const fair=p=>{if(p<=0||p>=1)return"–";return p>=.5?"-"+Math.round(100*p/(1-p)):"+"+Math.round(100*(1-p)/p)};
+const szn=(k,n)=>n?`<b>${k}/${n}</b><div class="mut">${Math.round(100*k/n)}%</div>`:'<span class="mut">–</span>';
 const bet=o=>o.stat==="anytime_td"?(o.side==="over"?"Yes":"No")+" Anytime TD":`${o.side==="over"?"Over":"Under"} ${o.line} ${LABEL[o.stat]||o.stat}`;
 const ko=g=>g.kickoff?new Date(g.kickoff).toLocaleString([], {weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}):"TBD";
 function wx(w){if(!w)return"–";if(w.indoor)return"Indoor";if(w.wind_mph==null)return"Weather n/a";return `${Math.round(w.temp_f)}°F · ${Math.round(w.wind_mph)} mph${w.precip?" · precip":""}`}
@@ -91,7 +92,7 @@ async function load(){
 async function openWeek(file,g="all"){
   $("#week").value=file;
   W=await (await fetch("weeks/"+file,{cache:"no-store"})).json();
-  offerByKey={};W.offers.forEach(o=>offerByKey[o.key]=o);
+  offerByKey={};W.offers.forEach(o=>{offerByKey[o.key]=o;o.szn_rate=o.szn_games?o.szn_hits/o.szn_games:null});
   playersById={};W.players.forEach(p=>playersById[p.id]=p);
   $("#meta").textContent=`Updated ${new Date(W.updated).toLocaleString()} · odds: ${W.odds_source}`;
   const r=(IDX.record||{})[W.season]||{};
@@ -122,12 +123,12 @@ function offerRow(o,showGame){
   return `<tr><td><b>${esc(o.player)}</b><div class="mut">${o.team} ${o.position}${showGame?" · vs "+o.opp:""}</div></td>
   <td>${bet(o)}${o.alt?'<span class="alt">ALT</span>':""}<div>${res}</div></td>
   <td class="n">${am(o.price)}<div class="mut">${esc(o.book)}</div></td>
-  <td class="n"><b>${pct(o.p)}</b></td><td class="n">${pct(o.p_model)}</td>
+  <td class="n"><b>${pct(o.p)}</b></td><td class="n" title="Games this season the player cleared this line, out of games played">${szn(o.szn_hits,o.szn_games)}</td><td class="n">${pct(o.p_model)}</td>
   <td class="n">${pct(o.p_market)}<div class="mut">${esc(o.market_src)}</div></td>
   <td class="n ${o.ev>0?"pos":"neg"}">${sgn(o.ev)}</td><td class="n">${pct(o.kelly_q)}</td>
   <td class="why">${why(o)}</td></tr>`;
 }
-const HEAD=`<tr><th>Player</th><th>Bet</th><th>Price</th><th>Hit prob</th><th>Model</th><th>Market</th><th>EV</th><th>¼ Kelly</th><th>Why</th></tr>`;
+const HEAD=`<tr><th>Player</th><th>Bet</th><th>Price</th><th>Hit prob</th><th title="Games this season the player cleared this line / games played">Season</th><th>Model</th><th>Market</th><th>EV</th><th>¼ Kelly</th><th>Why</th></tr>`;
 function pickTables(scope,showGame){
   if(!W.has_odds)return `<div class="warnbox">No sportsbook odds were loaded for this update, so there are no picks. The <b>Projections</b> tab shows each player's projected stats and the model's fair odds at every line.</div>`;
   return Object.entries(LISTS).map(([k,[n,d]])=>{
@@ -171,10 +172,10 @@ function renderLines(g,tb){
    <label class="mut"><input data-f="ev" type="checkbox" ${F.ev?"checked":""}> +EV only</label>
    <input data-f="q" placeholder="Search player" value="${esc(F.q)}"></div><div id="lt"></div>`;
   tb.querySelectorAll("[data-f]").forEach(e=>e.oninput=()=>{F[e.dataset.f]=e.type==="checkbox"?e.checked:e.value;draw()});
-  const cols=[["player","Player"],["stat","Bet"],["price","Price"],["p","Hit prob"],["p_model","Model"],["p_market","Market"],["ev","EV"],["kelly_q","¼ Kelly"]];
+  const cols=[["player","Player"],["stat","Bet"],["price","Price"],["p","Hit prob"],["szn_rate","Season"],["p_model","Model"],["p_market","Market"],["ev","EV"],["kelly_q","¼ Kelly"]];
   function draw(){
     let r=all.filter(o=>(!F.team||o.team===F.team)&&(!F.pos||o.position===F.pos)&&(!F.stat||o.stat===F.stat)&&(!F.side||o.side===F.side)&&(!F.alt||(F.alt==="alt")===!!o.alt)&&o.p*100>=+F.minp&&(!F.ev||o.ev>0)&&(!F.q||o.player.toLowerCase().includes(F.q.toLowerCase())));
-    r.sort((a,b)=>{const x=a[F.sort],y=b[F.sort];return (x>y?1:x<y?-1:0)*F.dir});
+    r.sort((a,b)=>{const x=a[F.sort],y=b[F.sort];if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x>y?1:x<y?-1:0)*F.dir});
     $("#lt").innerHTML=`<div class="mut">${r.length} of ${all.length} lines (best price across books)</div><div class="wrap"><table><tr>${cols.map(([k,n])=>`<th data-s="${k}">${n}${F.sort===k?(F.dir>0?" ▲":" ▼"):""}</th>`).join("")}<th>Why</th></tr>${r.slice(0,400).map(o=>offerRow(o,false)).join("")}</table></div>`;
     document.querySelectorAll("th[data-s]").forEach(e=>e.onclick=()=>{const k=e.dataset.s;F.dir=F.sort===k?-F.dir:-1;F.sort=k;draw()});
   }
@@ -192,19 +193,21 @@ function card(p){
   const med=s=>s==="anytime_td"?pct(L[s][0][1],0):(p.med[s]!=null?(+p.med[s]).toFixed(s.includes("yds")?0:1):"–");
   const usage=p.pos==="QB"?"":`tgt ${pct(p.tgt_share,0)} · car ${pct(p.car_share,0)} · snap ${pct(p.snap,0)}`;
   return `<div class="pc" data-id="${p.id}"><div class="nm"><span>${esc(p.name)} <span class="mut">${p.pos}</span></span><span class="mut">${p.matchup?"matchup "+p.matchup:""}</span></div>
-   <div class="mut">${usage}${p.trend?" · usage "+p.trend:""}${p.inj?` · <b>${esc(p.inj)}</b>`:""}</div>
+   <div class="mut">${p.log&&Object.values(p.log)[0]?Object.values(p.log)[0].length+" games this season · ":""}${usage}${p.trend?" · usage "+p.trend:""}${p.inj?` · <b>${esc(p.inj)}</b>`:""}</div>
    ${p.notes?`<div class="why">${esc(p.notes)}</div>`:""}
    <div class="stats">${stats.map(s=>`<button class="sbtn" data-s="${s}">${LABEL[s]} <b>${med(s)}</b></button>`).join("")}</div><div class="lad"></div></div>`;
 }
 function ladder(pid,stat){
   const rows=(W.ladders[pid]||{})[stat]||[];
+  const lg=((playersById[pid]||{}).log||{})[stat]||[];
+  const sOver=l=>lg.length?`${lg.filter(v=>v>l).length}/${lg.length}`:"–", sUnder=l=>lg.length?`${lg.filter(v=>v<l).length}/${lg.length}`:"–";
   const offers=W.offers.filter(o=>o.player_id===pid&&o.stat===stat);
   const best=(line,side)=>offers.filter(o=>o.line===line&&o.side===side).sort((a,b)=>b.ev-a.ev)[0];
   const extra=[...new Set(offers.map(o=>o.line))].filter(l=>!rows.some(r=>r[0]===l));
   const lines=[...rows.map(r=>({line:r[0],p:r[1]})),...extra.map(l=>({line:l,p:(offers.find(o=>o.line===l)||{}).p_model,fromOffer:true}))].sort((a,b)=>a.line-b.line);
   const cell=o=>o?`<span style="white-space:nowrap">${am(o.price)} <span class="mut">${esc(o.book)}</span> <span class="${o.ev>0?"pos":"neg"}">${sgn(o.ev)}</span></span>`:"";
-  if(stat==="anytime_td"){const p=rows[0]?.[1];const o=best(.5,"over");return `<table class="lad"><tr><th>Model P(TD)</th><th>Fair</th><th>Best book</th></tr><tr><td>${pct(p)}</td><td>${fair(p)}</td><td>${cell(o)}</td></tr></table>`}
-  return `<div class="wrap"><table class="lad"><tr><th>Line</th><th>P(over)</th><th>Fair over</th><th>Fair under</th><th>Book over</th><th>Book under</th></tr>${lines.map(r=>{const ov=r.fromOffer?offers.find(o=>o.line===r.line&&o.side==="over"):null;const p=r.fromOffer&&ov?ov.p_model:r.p;return `<tr><td>${r.line}</td><td>${pct(p)}</td><td>${fair(p)}</td><td>${fair(1-p)}</td><td>${cell(best(r.line,"over"))}</td><td>${cell(best(r.line,"under"))}</td></tr>`}).join("")}</table></div>`;
+  if(stat==="anytime_td"){const p=rows[0]?.[1];const o=best(.5,"over");return `<table class="lad"><tr><th>Model P(TD)</th><th>Fair</th><th>Scored this season</th><th>Best book</th></tr><tr><td>${pct(p)}</td><td>${fair(p)}</td><td>${sOver(.5)}</td><td>${cell(o)}</td></tr></table>`}
+  return `<div class="wrap"><table class="lad"><tr><th>Line</th><th>P(over)</th><th>Season over</th><th>Season under</th><th>Fair over</th><th>Fair under</th><th>Book over</th><th>Book under</th></tr>${lines.map(r=>{const ov=r.fromOffer?offers.find(o=>o.line===r.line&&o.side==="over"):null;const p=r.fromOffer&&ov?ov.p_model:r.p;return `<tr><td>${r.line}</td><td>${pct(p)}</td><td>${sOver(r.line)}</td><td>${sUnder(r.line)}</td><td>${fair(p)}</td><td>${fair(1-p)}</td><td>${cell(best(r.line,"over"))}</td><td>${cell(best(r.line,"under"))}</td></tr>`}).join("")}</table></div>`;
 }
 function learningCard(){
   const L=IDX.learning;if(!L)return"";

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -114,8 +115,12 @@ def _open_meteo(lat, lon, date, hour):
            "&hourly=temperature_2m,wind_speed_10m,precipitation&temperature_unit=fahrenheit"
            "&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York"
            "&start_date={d}&end_date={d}").format(lat, lon, d=date)
-    out = subprocess.run(["curl", "-sf", "--max-time", "15", url], capture_output=True, text=True)
-    if out.returncode != 0:
+    for attempt in range(3):  # Open-Meteo rate-limits busy shared IPs (HTTP 429)
+        out = subprocess.run(["curl", "-sf", "--max-time", "15", url], capture_output=True, text=True)
+        if out.returncode == 0:
+            break
+        time.sleep(5 * (attempt + 1))
+    else:
         return None
     h = json.loads(out.stdout)["hourly"]
     i = min(range(len(h["time"])), key=lambda k: abs(int(h["time"][k][11:13]) - hour))
