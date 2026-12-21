@@ -1,0 +1,79 @@
+name: Update NFL props
+
+# Times are UTC.  The job works out the NFL week (regular season, Wild Card,
+# Divisional, Conference Championships, Super Bowl) from the schedule itself, and
+# does nothing but re-grade in the off-season.
+on:
+  schedule:
+    - cron: "23 13 * * *"    # daily ~8-9am ET: stats, injury reports, weather, odds for games within ODDS_DAYS
+    - cron: "47 15 * * 0"    # Sunday ~10:47-11:47am ET: final injury news + odds for Sunday games
+    - cron: "17 20 * * 4,6"  # Thu / Sat afternoon: refresh before Thursday night and Saturday games
+    - cron: "41 9 * * 2"     # Tuesday early: grade the finished week, recalibrate, open the next week
+  workflow_dispatch:
+    inputs:
+      odds:
+        description: "api | none"
+        default: "api"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      # nflverse downloads + the per-game odds cache persist between runs
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data/*.csv
+            data/*.parquet
+            data/odds_cache
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
+      - name: Recalibrate on recent completed weeks (Tuesdays)
+        if: github.event.schedule == '41 9 * * 2'
+        run: python run.py backtest --weeks recent --sims 2000
+
+      - name: Update projections, odds and site
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          ODDS_DAYS: ${{ vars.ODDS_DAYS }}          # optional repo variable, default 1 day
+          ODDS_BOOKS: ${{ vars.ODDS_BOOKS }}        # optional, e.g. draftkings,fanduel
+          ODDS_MARKETS: ${{ vars.ODDS_MARKETS }}    # optional, comma list of odds-api market keys
+        run: python run.py update --odds ${{ github.event.inputs.odds || 'api' }}
+
+      - name: Commit site data
+        run: |
+          git config user.name "props-bot"
+          git config user.email "props-bot@users.noreply.github.com"
+          git add site/weeks data/calibration.json output/backtest.txt 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "Update props $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

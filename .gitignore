@@ -1,0 +1,13 @@
+data/*.csv
+data/*.parquet
+data/*.part
+data/odds_cache/
+!data/adjustments_example.csv
+!data/weather_overrides_example.csv
+output/*
+!output/backtest.txt
+__pycache__/
+*.pyc
+.env
+!data/adjustments.csv
+!data/weather_overrides.csv
