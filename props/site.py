@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import backtest, data, pricing
+from . import backtest, data, learn, pricing
 
 SITE = data.ROOT / "site"
 WEEKS = SITE / "weeks"
@@ -60,19 +60,22 @@ def _clean(o):
 def ladders(sims: dict) -> dict:
     """Calibrated model P(over) at lines spanning the player's 10th-90th percentile."""
     cal = pricing.load_cal()
+    L = learn.load()
     out: dict = {}
     for (pid, stat), arr in sims.items():
         ab = cal.get(pricing.CAL_ALIAS.get(stat, stat))
         if stat == "anytime_td":
             p = float(arr.mean())
-            out.setdefault(pid, {})[stat] = [[0.5, float(backtest.apply_cal(p, ab)) if ab else p]]
+            pb = float(backtest.apply_cal(p, ab)) if ab else p
+            out.setdefault(pid, {})[stat] = [[0.5, float(learn.apply_cal(pb, L))]]
             continue
         lines = sorted({math.floor(q) + 0.5 for q in np.quantile(arr, LADDER_Q)})
         lines = [l for l in lines if l > 0]
         rows = []
-        for L in lines:
-            p = float((arr > L).mean())
-            rows.append([L, float(backtest.apply_cal(p, ab)) if ab else p])
+        for line_ in lines:
+            p = float((arr > line_).mean())
+            pb = float(backtest.apply_cal(p, ab)) if ab else p
+            rows.append([line_, float(learn.apply_cal(pb, L))])
         if rows:
             out.setdefault(pid, {})[stat] = rows
     return out
@@ -85,7 +88,7 @@ def _offer_key(r):
 def _offers_payload(ranked: dict) -> list[dict]:
     d = ranked["all"]
     keep = ["game_id", "player_id", "player", "team", "opp", "position", "stat", "side", "line",
-            "price", "book", "alt", "p", "p_model", "p_market", "market_src", "edge", "ev",
+            "price", "book", "alt", "p", "p_model", "p_model_base", "p_market", "market_src", "edge", "ev",
             "kelly_q", "hit_l5", "hit_l10", "avg_l10", "low_skill"]
     rows = d[[c for c in keep if c in d]].to_dict("records")
     for r in rows:
@@ -152,6 +155,7 @@ def player_rows(meta: pd.DataFrame) -> list[dict]:
 
 def grade(week_doc: dict, season: int, week: int) -> None:
     """Attach actual results to offers in final games (from nflverse box scores)."""
+    _clv(week_doc)
     st = data.stats(season)
     st = st[(st.season == season) & (st.week == week)].set_index("player_id")
     if st.empty:
@@ -181,6 +185,26 @@ def grade(week_doc: dict, season: int, week: int) -> None:
         else:
             over = val > o["line"]
             o["result"] = "win" if over == (o["side"] == "over") else "loss"
+
+
+def _clv(doc: dict) -> None:
+    """Closing-line value: EV of the price taken, measured at the closing no-vig
+    probability (the game's last odds pull before kickoff).  Only when the close
+    came from a later pull than the one the pick was made on."""
+    final = {g["id"]: g for g in doc["games"] if g["status"] in ("final", "live")}
+    by_key = {o["key"]: o for o in doc.get("offers", [])}
+    for e in doc.get("pick_log", []):
+        if e.get("clv_checked") or e["game_id"] not in final:
+            continue
+        e["clv_checked"] = True
+        close_time = final[e["game_id"]].get("odds_time")
+        c = by_key.get(e["key"])
+        if not c or not close_time or close_time == e.get("odds_time"):
+            e["clv"] = None
+            continue
+        dec = 1 + e["price"] / 100 if e["price"] > 0 else 1 + 100 / abs(e["price"])
+        e["p_close"] = c["p_market"]
+        e["clv"] = c["p_market"] * dec - 1
 
 
 def _profit(price, result):
@@ -252,6 +276,21 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
         doc["picks"] += week_picks_prev + [p for p in _picks(ranked_week, "week") if p["game_id"] in projected]
         for gid, rk in ranked_by_game.items():
             doc["picks"] += _picks(rk, gid)
+    # pick log: price/probability when each week-level pick was FIRST recommended
+    log = list(prev.get("pick_log", [])) if prev else []
+    seen = {e["key"] for e in log}
+    odds_time = {g["id"]: g.get("odds_time") for g in doc["games"]}
+    by_key = {o["key"]: o for o in doc["offers"]}
+    for p in doc["picks"]:
+        if p["scope"] != "week" or p["key"] in seen or p["game_id"] not in projected:
+            continue
+        o = by_key.get(p["key"])
+        if o:
+            seen.add(p["key"])
+            log.append(dict(key=p["key"], game_id=p["game_id"], list=p["list"], first_seen=now.isoformat(),
+                            odds_time=odds_time.get(p["game_id"]), price=o["price"], book=o["book"],
+                            p=o["p"], p_market=o["p_market"]))
+    doc["pick_log"] = log
     grade(doc, season, week)
     doc["has_odds"] = bool(doc["offers"])
     path.write_text(json.dumps(_clean(doc), separators=(",", ":")))
@@ -265,8 +304,17 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
     idx["current"] = dict(season=season, week=week)
     idx["updated"] = doc["updated"]
     idx.setdefault("record", {})[str(season)] = season_record(season)
+    idx["learning"] = learning_summary()
     idx_path.write_text(json.dumps(_clean(idx), indent=1))
     return path
+
+
+def learning_summary() -> dict:
+    L = learn.load()
+    return dict(n=L.get("n", 0), model_weight=L["model_weight"], cal=L["cal"],
+                metrics=L.get("metrics"), clv=L.get("clv"), notes=L.get("notes", []),
+                updated=L.get("updated"), min_cal=learn.MIN_CAL, min_weight=learn.MIN_WEIGHT,
+                history=L.get("history", [])[-12:])
 
 
 def regrade(season: int) -> None:
@@ -286,4 +334,5 @@ def regrade(season: int) -> None:
     if idx_path.exists():
         idx = json.loads(idx_path.read_text())
         idx.setdefault("record", {})[str(season)] = season_record(season)
+        idx["learning"] = learning_summary()
         idx_path.write_text(json.dumps(_clean(idx), indent=1))

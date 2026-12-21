@@ -138,7 +138,7 @@ function pickTables(scope,showGame){
 function render(){
   const warn=W.synthetic?`<div class="warnbox"><b>Synthetic odds.</b> These prices were generated to test the pipeline. They are not real sportsbook lines.</div>`:"";
   if(sel==="all"){
-    $("#main").innerHTML=`<div class="card"><div class="ghead"><h2>${W.season} ${esc(W.label)}</h2><span class="mut">${W.offers.length} lines priced · model ${Math.round(W.model_weight*100)}% / market ${Math.round(100-W.model_weight*100)}%</span></div></div>${warn}<div class="card">${pickTables("week",true)}</div>${methodCard()}`;
+    $("#main").innerHTML=`<div class="card"><div class="ghead"><h2>${W.season} ${esc(W.label)}</h2><span class="mut">${W.offers.length} lines priced · model ${Math.round(W.model_weight*100)}% / market ${Math.round(100-W.model_weight*100)}%</span></div></div>${warn}<div class="card">${pickTables("week",true)}</div>${learningCard()}${methodCard()}`;
     return;
   }
   const g=W.games.find(x=>x.id===sel);
@@ -205,6 +205,18 @@ function ladder(pid,stat){
   const cell=o=>o?`<span style="white-space:nowrap">${am(o.price)} <span class="mut">${esc(o.book)}</span> <span class="${o.ev>0?"pos":"neg"}">${sgn(o.ev)}</span></span>`:"";
   if(stat==="anytime_td"){const p=rows[0]?.[1];const o=best(.5,"over");return `<table class="lad"><tr><th>Model P(TD)</th><th>Fair</th><th>Best book</th></tr><tr><td>${pct(p)}</td><td>${fair(p)}</td><td>${cell(o)}</td></tr></table>`}
   return `<div class="wrap"><table class="lad"><tr><th>Line</th><th>P(over)</th><th>Fair over</th><th>Fair under</th><th>Book over</th><th>Book under</th></tr>${lines.map(r=>{const ov=r.fromOffer?offers.find(o=>o.line===r.line&&o.side==="over"):null;const p=r.fromOffer&&ov?ov.p_model:r.p;return `<tr><td>${r.line}</td><td>${pct(p)}</td><td>${fair(p)}</td><td>${fair(1-p)}</td><td>${cell(best(r.line,"over"))}</td><td>${cell(best(r.line,"under"))}</td></tr>`}).join("")}</table></div>`;
+}
+function learningCard(){
+  const L=IDX.learning;if(!L)return"";
+  const m=L.metrics,c=L.clv||{};
+  const waiting=L.n<L.min_weight;
+  const prog=waiting?`<div class="mut">Collecting graded real lines: <b>${L.n}</b> of ${L.min_cal} needed for calibration, ${L.min_weight} for adjusting the model weight. About 100–150 main lines are graded per full week.</div>`:"";
+  const rows=[["Graded real lines",L.n],["Model vs market weight",`${Math.round(L.model_weight*100)}% / ${Math.round(100-L.model_weight*100)}%`],["Calibration (slope, shift)",`${L.cal.a.toFixed(3)}, ${L.cal.b>=0?"+":""}${L.cal.b.toFixed(3)}`]];
+  if(m)rows.push(["Log loss: model / market / blend (lower is better)",`${m.logloss_model.toFixed(4)} / ${m.logloss_market.toFixed(4)} / ${m.logloss_blend.toFixed(4)}`]);
+  rows.push(["Closing line value",c.n?`${sgn(c.avg)} avg over ${c.n} picks · beat the close ${pct(c.beat_close,0)}`:"Needs two odds pulls per game (ODDS_PULLS=2)"]);
+  const hist=(L.history||[]).map(h=>`${h.date}: weight ${Math.round(h.model_weight*100)}%, n=${h.n}`).join(" · ");
+  return `<div class="card"><h3>Model learning</h3>${prog}<table>${rows.map(([k,v])=>`<tr><td class="mut">${k}</td><td><b>${v}</b></td></tr>`).join("")}</table>
+   <p class="mut">Every Tuesday the model re-grades last week against real sportsbook lines and adjusts its calibration and how much it trusts itself vs the market, in small capped steps. ${L.updated?"Last run "+new Date(L.updated).toLocaleDateString()+".":""}</p>${hist?`<div class="mut">${hist}</div>`:""}</div>`;
 }
 function methodCard(){
   return `<div class="card"><h3>How the model works</h3><p class="mut">Team volume comes from the Vegas spread and total, pace, neutral-situation pass rate over expected, and fitted weather effects. Player share is trend-weighted and injury-adjusted, with vacated targets and carries redistributed and backup-QB effects applied. Efficiency is adjusted for the defense by position and for scheme matchups (QB vs blitz, RB vs stacked boxes). TDs come from expected-TD share by yard line. 20,000 simulated games per player, calibrated walk-forward, then blended with the no-vig market price. Played games keep their pre-kickoff picks and are graded against box scores.</p></div>`;

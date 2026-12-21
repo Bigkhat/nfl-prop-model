@@ -18,7 +18,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import backtest, data
+from . import backtest, data, learn
 from .odds import american_to_decimal, implied_prob
 
 CAL_PATH = data.DATA / "calibration.json"
@@ -105,9 +105,12 @@ def market_scale(arr: np.ndarray, pts: pd.DataFrame) -> float | None:
     return float(best)
 
 
-def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=0.4,
+def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=None,
           history: pd.DataFrame | None = None) -> pd.DataFrame:
     cal = load_cal()
+    L = learn.load()  # weekly learning loop: real-line calibration + model/market weight
+    if model_weight is None:
+        model_weight = L["model_weight"]
     o = match_players(offers, meta)
     o = o[[(pid, st) in sims for pid, st in zip(o.player_id, o.stat)]]
     fair = market_fair(o)
@@ -121,7 +124,8 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=0.4
         arr = sims[(r.player_id, r.stat)]
         p_raw = float(arr.mean()) if r.stat == "anytime_td" else _p_over(arr, r.line)
         ab = cal.get(CAL_ALIAS.get(r.stat, r.stat))
-        p_cal = float(backtest.apply_cal(p_raw, ab)) if ab else p_raw
+        p_base = float(backtest.apply_cal(p_raw, ab)) if ab else p_raw
+        p_cal = float(learn.apply_cal(p_base, L))
         # market probability of OVER
         key = (r.player_id, r.stat, r.line)
         if key in fair_idx.index:
@@ -134,16 +138,16 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=0.4
             pm = imp / ov if r.side == "over" else 1 - imp / ov
             src = "one-way"
         if r.side == "under":
-            p_m, p_k, p_r = 1 - pm, 1 - p_cal, 1 - p_raw
+            p_m, p_k, p_r, p_b = 1 - pm, 1 - p_cal, 1 - p_raw, 1 - p_base
         else:
-            p_m, p_k, p_r = pm, p_cal, p_raw
+            p_m, p_k, p_r, p_b = pm, p_cal, p_raw, p_base
         p = float(_sig(model_weight * _logit(p_k) + (1 - model_weight) * _logit(p_m)))
         d = float(american_to_decimal(r.price))
         ev = p * d - 1
         kelly = max((p * d - 1) / (d - 1), 0)
         rows.append(dict(book=r.book, player_id=r.player_id, player=r.player, stat=r.stat,
                          side=r.side, line=r.line, price=int(r.price), alt=bool(r.alt),
-                         p_model_raw=p_r, p_model=p_k, p_market=p_m, market_src=src, p=p,
+                         p_model_raw=p_r, p_model_base=p_b, p_model=p_k, p_market=p_m, market_src=src, p=p,
                          edge=p_k - p_m, ev=ev, kelly_q=kelly / 4,
                          low_skill=r.stat in LOW_SKILL))
     df = pd.DataFrame(rows)

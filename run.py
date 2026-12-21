@@ -22,7 +22,7 @@ warnings.filterwarnings("ignore")
 import numpy as np
 import pandas as pd
 
-from props import backtest, data, odds, players, pricing, projection, report
+from props import backtest, data, learn, odds, players, pricing, projection, report
 
 OUT = Path(__file__).resolve().parent / "output"
 
@@ -62,6 +62,8 @@ def cmd_backtest(a):
 
 
 def cmd_slate(a):
+    if a.model_weight is None:
+        a.model_weight = learn.load()["model_weight"]
     season, wk = current_season_week()
     season = a.season or season
     wk = a.week or wk
@@ -157,6 +159,7 @@ def cmd_update(a):
     else:
         sims, meta = {}, pd.DataFrame(columns=["player_id", "game_id"])
     print(f"projected {meta.player_id.nunique()} players in {len(pending)} upcoming games")
+    mw = a.model_weight if a.model_weight is not None else learn.load()["model_weight"]
     ranked_week, ranked_games, src, synthetic = None, {}, "none (model fair lines only)", False
     offers, odds_times = None, {}
     if a.odds == "demo":
@@ -174,13 +177,28 @@ def cmd_update(a):
         cache.mkdir(exist_ok=True)
         gid = {(r.home_team, r.away_team): r.game_id for r in pending.itertuples()}
         if os.environ.get("ODDS_API_KEY"):
+            # Credits: pull each game ONCE (first run within ODDS_DAYS of kickoff).  With
+            # ODDS_PULLS=2, pull again within ODDS_CLOSE_HOURS of kickoff to measure CLV.
             horizon = now + pd.Timedelta(days=a.odds_days)
-            fresh = odds.fetch_api(bookmakers=a.books, event_filter=lambda h, aw, ko: (h, aw) in gid and now < ko <= horizon)
+            pulls = int((os.environ.get("ODDS_PULLS") or "1").strip() or 1)
+            close_h = float((os.environ.get("ODDS_CLOSE_HOURS") or "6").strip() or 6)
+            want = set()
+            for r in pending.itertuples():
+                if not (now < r.kickoff <= horizon):
+                    continue
+                f = cache / f"{r.game_id}.csv"
+                if not f.exists():
+                    want.add((r.home_team, r.away_team))
+                elif pulls >= 2 and r.kickoff - now <= pd.Timedelta(hours=close_h):
+                    last = pd.Timestamp(pd.read_csv(f, usecols=["fetched_at"]).fetched_at.iloc[0])
+                    if last < r.kickoff - pd.Timedelta(hours=close_h):
+                        want.add((r.home_team, r.away_team))
+            fresh = odds.fetch_api(bookmakers=a.books, event_filter=lambda h, aw, ko: (h, aw) in want) if want else pd.DataFrame()
             if len(fresh):
                 for (h, aw), grp in fresh.groupby(["home_team", "away_team"]):
                     if (h, aw) in gid:
                         grp.assign(fetched_at=now.isoformat()).to_csv(cache / f"{gid[(h, aw)]}.csv", index=False)
-            print(f"pulled odds for {fresh[['home_team', 'away_team']].drop_duplicates().shape[0] if len(fresh) else 0} games")
+            print(f"pulled odds for {len(want)} games (pulls per game: {pulls})")
         else:
             print("ODDS_API_KEY not set: using cached odds only (if any)")
         parts = []
@@ -194,7 +212,7 @@ def cmd_update(a):
             offers, src = pd.concat(parts, ignore_index=True), "The Odds API"
     if offers is not None and len(offers) and len(meta):
         hist = data.stats(season)[lambda d: d.gidx < season * 100 + week]
-        priced = pricing.price(offers, sims, meta, model_weight=a.model_weight, history=hist)
+        priced = pricing.price(offers, sims, meta, model_weight=mw, history=hist)
         if len(priced):
             kw = dict(min_ev=a.min_ev, include_low_skill=False, max_favorite=a.max_favorite)
             ranked_week = pricing.rank(priced, top=25, **kw)
@@ -203,9 +221,27 @@ def cmd_update(a):
     inj = data.injuries(season)
     inj = inj[(inj.season == season) & (inj.week == week)]
     path = site.write_week(season, week, games, envs, inj, meta, sims, ranked_week, ranked_games,
-                           src, a.model_weight, synthetic, odds_times)
+                           src, mw, synthetic, odds_times)
     site.regrade(season)
     print(f"site updated -> {path}")
+
+
+def cmd_learn(a):
+    """Re-grade stored weeks, then tune calibration + model weight on graded real lines."""
+    from props import site
+    s = data.schedule()
+    for season in sorted({int(f.stem.split("_")[0]) for f in site.WEEKS.glob("*_*.json")}):
+        site.regrade(season)
+    out = learn.update(site.WEEKS)
+    for n in out["notes"]:
+        print(" ", n)
+    m = out.get("metrics")
+    if m:
+        print(f"  log loss  model {m['logloss_model']:.4f}  market {m['logloss_market']:.4f}  blend {m['logloss_blend']:.4f}  (n={out['n']})")
+    c = out["clv"]
+    print(f"  CLV: {c['n']} picks" + (f", avg {c['avg']:+.2%}, beat close {c['beat_close']:.0%}" if c["n"] else " (needs ODDS_PULLS=2)"))
+    for season in sorted({int(f.stem.split("_")[0]) for f in site.WEEKS.glob("*_*.json")}):
+        site.regrade(season)  # refresh index learning summary
 
 
 def cmd_serve(a):
@@ -227,7 +263,7 @@ def main():
     s.add_argument("--odds", default="api", help="api | demo | path/to/odds.csv")
     s.add_argument("--books", help="comma list of odds-api bookmaker keys (default: all US)")
     s.add_argument("--teams", help="comma list of team abbrs to restrict games")
-    s.add_argument("--model-weight", type=float, default=0.4)
+    s.add_argument("--model-weight", type=float, default=None)
     s.add_argument("--min-ev", type=float, default=0.0)
     s.add_argument("--top", type=int, default=25)
     s.add_argument("--max-favorite", type=int, default=-400, help="ignore prices shorter than this (e.g. -400)")
@@ -239,12 +275,13 @@ def main():
     u.add_argument("--odds", default="api", help="api | none | demo | path/to/odds.csv")
     u.add_argument("--books"); u.add_argument("--odds-days", type=float, default=float((os.environ.get("ODDS_DAYS") or "").strip() or 1),
                                                 help="only pull fresh odds for games kicking off within N days")
-    u.add_argument("--model-weight", type=float, default=0.4)
+    u.add_argument("--model-weight", type=float, default=None, help="default: learned (data/learning.json)")
     u.add_argument("--min-ev", type=float, default=0.0)
     u.add_argument("--max-favorite", type=int, default=-400)
     u.add_argument("--sims", type=int, default=projection.N_SIMS)
     u.add_argument("--no-refresh", action="store_true")
     u.add_argument("--as-of", help="pretend it is this UTC time (testing)")
+    sub.add_parser("learn", help="weekly learning loop on graded real lines")
     v = sub.add_parser("serve", help="view the site locally"); v.add_argument("--port", type=int, default=8000)
     a = ap.parse_args()
     if a.cmd == "refresh":
@@ -256,6 +293,8 @@ def main():
         cmd_update(a)
     elif a.cmd == "serve":
         cmd_serve(a)
+    elif a.cmd == "learn":
+        cmd_learn(a)
     else:
         cmd_slate(a)
 

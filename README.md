@@ -44,8 +44,23 @@ The week (including playoff rounds) is detected from the schedule. Off-season ru
 
 Setup: add repository secret `ODDS_API_KEY`, then set Settings → Pages → Source to **GitHub Actions**.
 Optional repository variables: `ODDS_DAYS` (default 1), `ODDS_BOOKS` (e.g. `draftkings,fanduel`),
-`ODDS_MARKETS` (comma list of Odds API market keys). Each game costs about 20 credits per odds pull
-with all markets. Odds are cached per game, so runs between pulls re-price the cached lines against fresh projections.
+`ODDS_MARKETS` (comma list of Odds API market keys), `ODDS_PULLS` (1 or 2), `ODDS_CLOSE_HOURS` (default 6).
+Each game is pulled **once** by default: about 20 credits with all markets, about 10 with the reduced
+market list. The cached lines are re-priced against fresh projections and injury news on every later run.
+
+## Weekly learning loop
+Every Tuesday (`python run.py learn`) the model re-grades finished games against the **real
+sportsbook lines it priced**, one main line per player/stat/game, and updates `data/learning.json`:
+1. **Real-line calibration:** a second-stage correction of the model's probabilities.
+2. **Model vs market weight:** chosen by log loss on graded lines. If the model isn't beating
+   the books its weight falls, so it stops recommending edges that aren't real.
+3. **Closing line value (CLV):** whether picks beat the final pre-kickoff price. Needs
+   `ODDS_PULLS=2` (a second odds pull within `ODDS_CLOSE_HOURS` of kickoff, about double the credits).
+
+Guardrails: nothing changes until 150 graded lines (calibration) and 200 (weight); fits are shrunk
+toward the defaults by sample size; the weight moves at most 0.10 a week, within 0.10–0.70;
+the calibration slope stays within 0.7–1.3 and the shift within ±0.3. Progress is shown in the
+site's **Model learning** panel.
 
 ## What goes into each projection
 | Layer | Inputs |
