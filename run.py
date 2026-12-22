@@ -151,6 +151,13 @@ def cmd_update(a):
         return
     season, week, games = sl
     print(f"{season} {data.ROUND_NAME.get(week, f'week {week}')}: {len(games)} games")
+    if not a.no_refresh and not a.as_of:
+        print(f"live injury feed: {data.fetch_live_injuries(season, week, games)} players listed")
+    inj = data.injuries(season)
+    inj = inj[(inj.season == season) & (inj.week == week)]
+    out_now = inj[inj.report_status.isin(["Out", "Doubtful"]) & inj.position.isin(["QB", "RB", "WR", "TE"])]
+    out_now = {t: set(g.full_name) for t, g in out_now.groupby("team")}
+    news = {}  # game_id -> {team: [players whose Out/Doubtful status changed since the odds pull]}
     pending = games[games.kickoff > now]
     manual = pd.read_csv(data.DATA / "adjustments.csv") if (data.DATA / "adjustments.csv").exists() else None
     envs = {}
@@ -197,7 +204,8 @@ def cmd_update(a):
             if len(fresh):
                 for (h, aw), grp in fresh.groupby(["home_team", "away_team"]):
                     if (h, aw) in gid:
-                        grp.assign(fetched_at=now.isoformat()).to_csv(cache / f"{gid[(h, aw)]}.csv", index=False)
+                        outs = "|".join(f"{t}:{n}" for t in (h, aw) for n in sorted(out_now.get(t, ())))
+                        grp.assign(fetched_at=now.isoformat(), outs=outs or "none").to_csv(cache / f"{gid[(h, aw)]}.csv", index=False)
             print(f"pulled odds for {len(want)} games (pulls per game: {pulls})")
         else:
             print("ODDS_API_KEY not set: using cached odds only (if any)")
@@ -207,6 +215,12 @@ def cmd_update(a):
             if f.exists():
                 c = pd.read_csv(f)
                 odds_times[g] = c.fetched_at.iloc[0]
+                if "outs" in c:
+                    then = {tuple(x.split(":", 1)) for x in str(c.outs.iloc[0]).split("|") if ":" in x}
+                    gm = pending[pending.game_id == g].iloc[0]
+                    cur = {(t, n) for t in (gm.home_team, gm.away_team) for n in out_now.get(t, ())}
+                    for t, n in sorted(then ^ cur):
+                        news.setdefault(g, {}).setdefault(t, []).append(n)
                 parts.append(c)
         if parts:
             offers, src = pd.concat(parts, ignore_index=True), "The Odds API"
@@ -215,13 +229,16 @@ def cmd_update(a):
         priced = pricing.price(offers, sims, meta, model_weight=mw, history=hist)
         if len(priced):
             kw = dict(min_ev=a.min_ev, include_low_skill=False, max_favorite=a.max_favorite)
-            ranked_week = pricing.rank(priced, top=25, **kw)
-            for gid, sub in priced.groupby("game_id"):
+            # A player ruled out (or back in) after the odds pull makes that team's cached
+            # prices stale: the "edge" is just old odds, so keep them out of the picks.
+            stale = {(g, t) for g, ts in news.items() for t in ts}
+            ok = pd.Series([k not in stale for k in zip(priced.game_id, priced.team)], index=priced.index)
+            ranked_week = pricing.rank(priced[ok], top=25, **kw)
+            ranked_week["all"] = pricing.rank(priced, top=25, **kw)["all"]
+            for gid, sub in priced[ok].groupby("game_id"):
                 ranked_games[gid] = pricing.rank(sub, top=8, **kw)
-    inj = data.injuries(season)
-    inj = inj[(inj.season == season) & (inj.week == week)]
     path = site.write_week(season, week, games, envs, inj, meta, sims, ranked_week, ranked_games,
-                           src, mw, synthetic, odds_times)
+                           src, mw, synthetic, odds_times, news)
     site.regrade(season)
     print(f"site updated -> {path}")
 

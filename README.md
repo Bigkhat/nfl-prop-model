@@ -35,10 +35,15 @@ View locally: `python run.py update` then `python run.py serve` and open http://
 
 ## Automatic updates (GitHub Actions + Pages)
 `.github/workflows/update.yml` runs `python run.py update` on a schedule and publishes `site/` to GitHub Pages:
-- daily ~8-9am ET: new stats, injury reports, weather, and odds for games kicking off within `ODDS_DAYS`
-- Thursday and Saturday afternoons: refresh before Thursday night and Saturday games
-- Sunday ~11am ET: final injury news and odds for the Sunday slate
+- daily, five runs from late morning to evening ET: practice reports, game statuses, weather, and odds
+  for games kicking off within `ODDS_DAYS`
+- Sunday, hourly from morning through the night game: inactives (posted 90 minutes before kickoff)
 - Tuesday: grade the finished week, recalibrate on the last 10 weeks, open the next week
+
+GitHub usually starts scheduled runs 45-55 minutes late; the cron times allow for that.
+Injury statuses come from the official report (nflverse, about once a day) plus ESPN's live feed, which
+is unofficial: if it is unavailable the run carries on without it. If a player is ruled out (or back in)
+after a game's odds were pulled, that team is left out of the picks because the prices are stale.
 
 The week (including playoff rounds) is detected from the schedule. Off-season runs only re-grade.
 

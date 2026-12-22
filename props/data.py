@@ -3,6 +3,7 @@ injuries, rosters and schedule (with Vegas spread/total).  Files are cached in
 ./data and re-downloaded with `refresh=True`."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -156,7 +157,90 @@ def injuries(season: int) -> pd.DataFrame:
         except Exception:
             pass
     d = pd.concat(frames, ignore_index=True)
-    return d[d.season_type.isin(["REG", "POST"])].copy()
+    d = d[d.season_type.isin(["REG", "POST"])].copy()
+    return merge_live(d, season)
+
+
+ESPN_INJ = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+LIVE_INJ = DATA / "live_injuries.csv"
+SEVERITY = {"Questionable": 1, "Doubtful": 2, "Out": 3}
+
+
+def fetch_live_injuries(season: int, week: int, games: pd.DataFrame) -> int:
+    """Save ESPN's live injury statuses for this week's teams.  nflverse posts the
+    official report about once a day; this fills the gap between its updates."""
+    LIVE_INJ.unlink(missing_ok=True)  # never fall back to an old copy
+    tmp = DATA / "live_injuries.json.part"
+    try:
+        _fetch(ESPN_INJ, tmp)
+        doc = json.loads(tmp.read_text())
+        ros = roster(season).dropna(subset=["espn_id", "gsis_id"]).sort_values("week")
+        ros = ros.groupby(ros.espn_id.astype(int)).tail(1).set_index(
+            ros.groupby(ros.espn_id.astype(int)).tail(1).espn_id.astype(int))
+        gameday = {t: g.gameday for g in games.itertuples() for t in (g.home_team, g.away_team)}
+        rows = []
+        for t in doc["injuries"]:
+            for x in t["injuries"]:
+                status = {"Injured Reserve": "Out"}.get(x["status"], x["status"])
+                m = re.search(r"/id/(\d+)", " ".join(l.get("href", "") for l in x["athlete"].get("links", [])))
+                if status not in SEVERITY or not m or int(m[1]) not in ros.index:
+                    continue
+                r = ros.loc[int(m[1])]
+                if r.team not in gameday:
+                    continue
+                det = x.get("details") or {}
+                ir = x["status"] == "Injured Reserve"
+                # "Out" with a return date by this game was a ruling on an earlier game
+                back = det.get("returnDate")
+                if status == "Out" and not ir and back and back[:10] <= gameday[r.team]:
+                    status = "Questionable"
+                rows.append(dict(season=season, week=week, team=r.team, gsis_id=r.gsis_id,
+                                 position=r.position, full_name=r.full_name, report_status=status,
+                                 report_primary_injury=det.get("type"), ir=ir))
+        pd.DataFrame(rows).drop_duplicates("gsis_id").to_csv(LIVE_INJ, index=False)
+        return len(rows)
+    except Exception as e:  # unofficial feed: carry on with the official report
+        LIVE_INJ.unlink(missing_ok=True)
+        print(f"live injury feed unavailable ({type(e).__name__}); using official report only")
+        return 0
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def merge_live(d: pd.DataFrame, season: int) -> pd.DataFrame:
+    """Official report + live feed for the same week: the more severe status wins."""
+    if not LIVE_INJ.exists():
+        return d
+    live = pd.read_csv(LIVE_INJ)
+    live = live[live.season == season]
+    if live.empty:
+        return d
+    d = d.reset_index(drop=True)
+    d["report_status"] = d.report_status.astype(object)
+    d["report_primary_injury"] = d.report_primary_injury.astype(object)
+    cur = d[(d.season == season) & (d.week == live.week.iloc[0])]
+    at = {g: i for i, g in cur.gsis_id.items()}
+    final_teams = set(cur[cur.report_status.notna()].team)  # game designations are out
+    new = []
+    for x in live.itertuples(index=False):
+        i = at.get(x.gsis_id)
+        off = d.at[i, "report_status"] if i is not None else None
+        off = off if isinstance(off, str) else None
+        if x.ir and off in ("Questionable", "Doubtful"):
+            continue  # coming off IR
+        if x.report_status == "Questionable" and off is None and x.team in final_teams:
+            continue  # official report cleared the player
+        if SEVERITY[x.report_status] <= SEVERITY.get(off, 0):
+            continue
+        if i is None:
+            new.append(dict(season=season, season_type="REG" if x.week <= 18 else "POST", week=x.week,
+                            team=x.team, gsis_id=x.gsis_id, position=x.position, full_name=x.full_name,
+                            report_status=x.report_status, report_primary_injury=x.report_primary_injury))
+        else:
+            d.at[i, "report_status"] = x.report_status
+            if isinstance(x.report_primary_injury, str):
+                d.at[i, "report_primary_injury"] = x.report_primary_injury
+    return pd.concat([d, pd.DataFrame(new)], ignore_index=True) if new else d
 
 
 @lru_cache(maxsize=None)

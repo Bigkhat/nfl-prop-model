@@ -1,14 +1,15 @@
 name: Update NFL props
 
-# Times are UTC.  The job works out the NFL week (regular season, Wild Card,
-# Divisional, Conference Championships, Super Bowl) from the schedule itself, and
-# does nothing but re-grade in the off-season.
+# Times are UTC (ET = UTC-5 in winter, UTC-4 until early November).  GitHub usually
+# starts scheduled runs 45-55 minutes late, so times are set early on purpose.
+# The job works out the NFL week (regular season through Super Bowl) from the
+# schedule itself, and does nothing but re-grade in the off-season.
+# Extra runs cost no odds credits: each game's odds are still pulled ODDS_PULLS times.
 on:
   schedule:
-    - cron: "23 13 * * *"    # daily ~8-9am ET: stats, injury reports, weather, odds for games within ODDS_DAYS
-    - cron: "47 15 * * 0"    # Sunday ~10:47-11:47am ET: final injury news + odds for Sunday games
-    - cron: "17 20 * * 4,6"  # Thu / Sat afternoon: refresh before Thursday night and Saturday games
-    - cron: "41 9 * * 2"     # Tuesday early: grade the finished week, recalibrate, open the next week
+    - cron: "37 16,19,21,22,23 * * *"     # daily, late morning to evening ET: practice reports, statuses, inactives
+    - cron: "37 14,15,17,18,20 * * 0"     # Sunday: fills the gaps, so hourly through all three kickoff windows
+    - cron: "7 15 * * 2"                  # Tuesday: grade the finished week, recalibrate, open the next week
   workflow_dispatch:
     inputs:
       odds:
@@ -49,11 +50,11 @@ jobs:
           restore-keys: data-
 
       - name: Recalibrate on recent completed weeks (Tuesdays)
-        if: github.event.schedule == '41 9 * * 2'
+        if: github.event.schedule == '7 15 * * 2'
         run: python run.py backtest --weeks recent --sims 2000
 
       - name: Weekly learning loop on graded real lines (Tuesdays)
-        if: github.event.schedule == '41 9 * * 2'
+        if: github.event.schedule == '7 15 * * 2'
         run: python run.py learn
 
       - name: Update projections, odds and site

@@ -175,9 +175,11 @@ def grade(week_doc: dict, season: int, week: int) -> None:
     st = st[(st.season == season) & (st.week == week)].set_index("player_id")
     if st.empty:
         return
-    final = {g["id"] for g in week_doc["games"] if g["status"] == "final"}
+    # the final score posts hours before the box score: wait for the player stats
+    posted = set(st.game_id)
+    final = {g["id"] for g in week_doc["games"] if g["status"] == "final" and g["id"] in posted}
     for o in week_doc.get("offers", []):
-        if o["game_id"] not in final or o.get("result"):
+        if o["game_id"] not in final or o.get("result") in ("win", "loss", "push"):
             continue
         pid = o["player_id"]
         if pid not in st.index:
@@ -251,8 +253,38 @@ def season_record(season: int) -> dict:
     return rec
 
 
+def write_results(season: int) -> None:
+    """site/weeks/results.json: every week-level pick in finished games, with its result.
+    Picks are as they stood at the last update before each kickoff."""
+    path = WEEKS / "results.json"
+    old = json.loads(path.read_text())["weeks"] if path.exists() else []
+    weeks = [w for w in old if w["season"] != season]
+    for f in WEEKS.glob(f"{season}_*.json"):
+        doc = json.loads(f.read_text())
+        if doc.get("synthetic"):
+            continue
+        games = {g["id"]: g for g in doc["games"] if g["status"] == "final"}
+        offers = {o["key"]: o for o in doc.get("offers", [])}
+        rows: dict = {}
+        for p in doc.get("picks", []):
+            o, g = offers.get(p["key"]), games.get(p["game_id"])
+            if p["scope"] != "week" or not o or not g:
+                continue
+            r = rows.setdefault(p["key"], dict(
+                {k: o.get(k) for k in ("player", "team", "position", "stat", "side", "line", "price", "book",
+                                       "alt", "p", "ev", "actual")},
+                result=o.get("result") or "pending", units=_profit(o["price"], o.get("result")),
+                game=f"{g['away']} @ {g['home']}", kickoff=g["kickoff"], score=g["score"], lists=[]))
+            r["lists"].append(p["list"])
+        if rows:
+            weeks.append(dict(season=season, week=doc["week"], label=doc["label"],
+                              picks=sorted(rows.values(), key=lambda r: (r["kickoff"] or "", -r["p"]))))
+    weeks.sort(key=lambda w: (w["season"], w["week"]), reverse=True)
+    path.write_text(json.dumps(_clean(dict(weeks=weeks)), separators=(",", ":")))
+
+
 def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_week,
-               ranked_by_game, odds_source, model_weight, synthetic=False, odds_times=None):
+               ranked_by_game, odds_source, model_weight, synthetic=False, odds_times=None, news=None):
     WEEKS.mkdir(parents=True, exist_ok=True)
     now = pd.Timestamp.now(tz="UTC")
     path = WEEKS / f"{season}_{week:02d}.json"
@@ -263,6 +295,8 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
     doc = dict(season=season, week=week, label=week_label(season, week),
                updated=now.isoformat(), odds_source=odds_source, model_weight=model_weight,
                synthetic=synthetic, games=[], players=[], ladders={}, offers=[], picks=[])
+    for g in g_rows:
+        g["news_after_odds"] = (news or {}).get(g["id"])
     prev_games = {g["id"]: g for g in prev["games"]} if prev else {}
     for g in g_rows:
         if g["id"] in projected or g["id"] not in prev_games:
@@ -285,10 +319,11 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
     if len(meta):
         doc["players"] += player_rows(meta, season_logs(season, week, meta.player_id.unique()))
         doc["ladders"].update(ladders(sims))
+    # week-level picks: earlier locked picks for started games + fresh picks for upcoming
+    doc["picks"] += week_picks_prev
     if ranked_week is not None:
         doc["offers"] += _offers_payload(ranked_week)
-        # week-level picks: earlier locked picks for started games + fresh picks for upcoming
-        doc["picks"] += week_picks_prev + [p for p in _picks(ranked_week, "week") if p["game_id"] in projected]
+        doc["picks"] += [p for p in _picks(ranked_week, "week") if p["game_id"] in projected]
         for gid, rk in ranked_by_game.items():
             doc["picks"] += _picks(rk, gid)
     # pick log: price/probability when each week-level pick was FIRST recommended
@@ -345,6 +380,7 @@ def regrade(season: int) -> None:
                 g["score"] = dict(away=scores.at[g["id"], "away_score"], home=scores.at[g["id"], "home_score"])
         grade(doc, season, wk)
         f.write_text(json.dumps(_clean(doc), separators=(",", ":")))
+    write_results(season)
     idx_path = WEEKS / "index.json"
     if idx_path.exists():
         idx = json.loads(idx_path.read_text())

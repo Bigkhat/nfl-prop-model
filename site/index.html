@@ -68,7 +68,7 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <script>
 const LABEL={pass_yds:"Pass Yds",pass_att:"Pass Att",pass_cmp:"Completions",pass_tds:"Pass TDs",pass_int:"INTs",rush_yds:"Rush Yds",rush_att:"Rush Att",receptions:"Receptions",rec_yds:"Rec Yds",rush_rec_yds:"Rush+Rec Yds",pass_rush_yds:"Pass+Rush Yds",anytime_td:"Anytime TD"};
 const LISTS={best_bets:["Best bets","≥58% to hit and ≥+3% EV, model agrees with the market's lean"],likeliest:["Likeliest to hit","Highest hit probability that is still +EV (no juice beyond −400)"],best_value:["Best value","Highest EV with ≥40% hit probability where the model beats the market"]};
-let IDX=null, W=null, sel="all", tab="picks", offerByKey={}, playersById={}, F={team:"",pos:"",stat:"",side:"",alt:"",minp:25,ev:false,q:"",sort:"ev",dir:-1};
+let IDX=null, RES=null, RF={week:"",list:"",result:""}, W=null, sel="all", tab="picks", offerByKey={}, playersById={}, F={team:"",pos:"",stat:"",side:"",alt:"",minp:25,ev:false,q:"",sort:"ev",dir:-1};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pct=(x,d=1)=>x==null?"–":(100*x).toFixed(d)+"%";
@@ -86,6 +86,7 @@ async function load(){
   const s=$("#week");
   s.innerHTML=IDX.weeks.map(w=>`<option value="${w.file}">${w.season} · ${esc(w.label)}</option>`).join("");
   s.onchange=()=>openWeek(s.value);
+  RES=await fetch("weeks/results.json",{cache:"no-store"}).then(r=>r.ok?r.json():null).catch(()=>null);
   const h=new URLSearchParams(location.hash.slice(1));
   await openWeek(h.get("w")||IDX.weeks[0].file, h.get("g")||"all");
 }
@@ -97,13 +98,13 @@ async function openWeek(file,g="all"){
   $("#meta").textContent=`Updated ${new Date(W.updated).toLocaleString()} · odds: ${W.odds_source}`;
   const r=(IDX.record||{})[W.season]||{};
   $("#record").innerHTML=Object.entries(LISTS).map(([k,[n]])=>{const x=r[k];if(!x||!(x.win+x.loss))return"";return `<span class="chip" title="${n}: graded picks this season, 1 unit each">${n}: ${x.win}-${x.loss}${x.push?"-"+x.push:""} · ${x.units>=0?"+":""}${x.units.toFixed(1)}u</span>`}).join("");
-  sel=W.games.some(x=>x.id===g)?g:"all";
+  sel=g==="results"||W.games.some(x=>x.id===g)?g:"all";
   renderNav();render();
 }
 function renderNav(){
   const order={upcoming:0,live:1,final:2};
   const gs=[...W.games].sort((a,b)=>(order[a.status]-order[b.status])||((a.kickoff||"")<(b.kickoff||"")?-1:1));
-  $("#games").innerHTML=`<div class="g ${sel==="all"?"on":""}" data-id="all"><div class="t">All games</div><div class="mut">${W.games.length} games · week-wide picks</div></div>`+
+  $("#games").innerHTML=`<div class="g ${sel==="all"?"on":""}" data-id="all"><div class="t">All games</div><div class="mut">${W.games.length} games · week-wide picks</div></div><div class="g ${sel==="results"?"on":""}" data-id="results"><div class="t">Past results</div><div class="mut">Previous picks, graded</div></div>`+
    gs.map(g=>`<div class="g ${sel===g.id?"on":""}" data-id="${g.id}"><div class="t"><span>${g.away} @ ${g.home}</span><span class="st ${g.status}">${g.status==="final"&&g.score?`${g.score.away}-${g.score.home}`:g.status}</span></div><div class="mut">${ko(g)}</div><div class="mut">${spreadTxt(g)} · O/U ${g.total??"–"} · ${wx(g.weather)}</div></div>`).join("");
   document.querySelectorAll(".g").forEach(e=>e.onclick=()=>{sel=e.dataset.id;tab="picks";location.hash=`w=${$("#week").value}&g=${sel}`;renderNav();render()});
 }
@@ -138,6 +139,7 @@ function pickTables(scope,showGame){
 }
 function render(){
   const warn=W.synthetic?`<div class="warnbox"><b>Synthetic odds.</b> These prices were generated to test the pipeline. They are not real sportsbook lines.</div>`:"";
+  if(sel==="results"){renderResults();return}
   if(sel==="all"){
     $("#main").innerHTML=`<div class="card"><div class="ghead"><h2>${W.season} ${esc(W.label)}</h2><span class="mut">${W.offers.length} lines priced · model ${Math.round(W.model_weight*100)}% / market ${Math.round(100-W.model_weight*100)}%</span></div></div>${warn}<div class="card">${pickTables("week",true)}</div>${learningCard()}${methodCard()}`;
     return;
@@ -152,13 +154,32 @@ function render(){
    <div><span class="mut">${g.home} implied</span><b>${g.implied?.[g.home]?.toFixed(1)??"–"}</b><span class="mut">${vol(g.home)}</span></div>
    <div><span class="mut">Weather</span><b>${wx(g.weather)}</b><span class="mut">${g.weather?.source||""}</span></div>
    <div><span class="mut">Odds as of</span><b>${g.odds_time?new Date(g.odds_time).toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"}):"–"}</b><span class="mut">${g.odds_time?"":"not priced yet"}</span></div></div>
-   ${inj?`<h3>Injury report</h3><ul class="inj">${inj}</ul>`:`<p class="mut">No skill-position players on the injury report.</p>`}</div>
+   ${inj?`<h3>Injury report</h3><ul class="inj">${inj}</ul>`:`<p class="mut">No skill-position players on the injury report.</p>`}
+   ${g.news_after_odds?`<div class="warnbox" style="margin:10px 0 0"><b>Status changed since these odds were pulled:</b> ${Object.entries(g.news_after_odds).map(([t,n])=>`${t}: ${n.map(esc).join(", ")}`).join(" · ")}. Projections are updated but the prices are old, so that team is left out of the picks. Check the current price at your book.</div>`:""}</div>
    <div class="card"><div class="tabs">${[["picks","Picks"],["lines","All lines"],["proj","Projections"]].map(([k,n])=>`<div class="tab ${tab===k?"on":""}" data-t="${k}">${n}</div>`).join("")}</div><div id="tabbody"></div></div>`;
   document.querySelectorAll(".tab").forEach(e=>e.onclick=()=>{tab=e.dataset.t;render()});
   const tb=$("#tabbody");
   if(tab==="picks")tb.innerHTML=pickTables(g.id,false);
   else if(tab==="lines")renderLines(g,tb);
   else renderProj(g,tb);
+}
+function renderResults(){
+  const weeks=(RES&&RES.weeks)||[];
+  if(!weeks.length){$("#main").innerHTML=`<div class="card"><h2 style="margin:0">Past results</h2><p class="mut">No finished picks yet. Results appear here once games with picks are final.</p></div>`;return}
+  const id=w=>w.season+"_"+w.week;
+  const rec=ps=>{const c=r=>ps.filter(p=>p.result===r).length,w=c("win"),l=c("loss"),u=ps.reduce((s,p)=>s+p.units,0);
+    return {n:w+l,txt:`${w}-${l}${c("push")?"-"+c("push"):""}`,pct:w+l?pct(w/(w+l),0):"–",u:`<span class="${u>=0?"pos":"neg"}">${u>=0?"+":""}${u.toFixed(1)}u</span>`,wait:c("pending"),void:c("void")}};
+  const opt=(k,o,lab)=>`<select data-r="${k}"><option value="">${lab}</option>${o.map(([v,n])=>`<option ${RF[k]===v?"selected":""} value="${v}">${esc(n)}</option>`).join("")}</select>`;
+  const keep=p=>(!RF.list||p.lists.includes(RF.list))&&(!RF.result||p.result===RF.result);
+  const shown=weeks.filter(w=>!RF.week||id(w)===RF.week).map(w=>({...w,picks:w.picks.filter(keep)}));
+  const all=shown.flatMap(w=>w.picks);
+  const sum=Object.entries(LISTS).map(([k,[n]])=>{const r=rec(all.filter(p=>p.lists.includes(k)));return `<tr><td><b>${n}</b></td><td class="n">${r.txt}</td><td class="n">${r.pct}</td><td class="n">${r.u}</td></tr>`}).join("");
+  $("#main").innerHTML=`<div class="card"><h2 style="margin:0 0 4px">Past results</h2><div class="mut">Week-wide picks as they stood at the last update before each kickoff. Units assume 1 unit per pick. A pick can be on more than one list.</div>
+   <div class="filters" style="margin-top:10px">${opt("week",weeks.map(w=>[id(w),`${w.season} · ${w.label}`]),"All weeks")}${opt("list",Object.entries(LISTS).map(([k,[n]])=>[k,n]),"All lists")}${opt("result",[["win","Wins"],["loss","Losses"],["push","Pushes"],["void","Void (did not play)"],["pending","Awaiting stats"]],"All results")}</div>
+   <div class="wrap"><table style="width:auto"><tr><th>List</th><th>Record</th><th>Hit rate</th><th>Units</th></tr>${sum}</table></div></div>`+
+   shown.map(w=>{const r=rec(w.picks);return `<div class="card"><div class="ghead"><h3 style="margin:0">${w.season} · ${esc(w.label)}</h3><span>${r.txt} · ${r.pct} · ${r.u}${r.void?` · ${r.void} void`:""}${r.wait?` · ${r.wait} awaiting stats`:""}</span></div>`+
+    (w.picks.length?`<div class="wrap"><table><tr><th>Player</th><th>Pick</th><th>Result</th><th>Actual</th><th>Price</th><th>Hit prob</th><th>List</th><th>Game</th></tr>${w.picks.map(p=>`<tr><td><b>${esc(p.player)}</b><div class="mut">${p.team} ${p.position}</div></td><td>${bet(p)}${p.alt?'<span class="alt">ALT</span>':""}</td><td><span class="res ${p.result}">${p.result==="pending"?"Awaiting stats":p.result.toUpperCase()}</span></td><td class="n"><b>${p.actual??"–"}</b></td><td class="n">${am(p.price)}<div class="mut">${esc(p.book)}</div></td><td class="n">${pct(p.p)}</td><td class="mut">${p.lists.map(l=>LISTS[l][0]).join(", ")}</td><td>${esc(p.game)}<div class="mut">${p.score?p.score.away+"-"+p.score.home:""}</div></td></tr>`).join("")}</table></div>`:`<p class="mut">No picks match these filters.</p>`)+`</div>`}).join("");
+  document.querySelectorAll("[data-r]").forEach(e=>e.onchange=()=>{RF[e.dataset.r]=e.value;renderResults()});
 }
 function renderLines(g,tb){
   if(!W.has_odds){tb.innerHTML=pickTables(g.id,false);return}
