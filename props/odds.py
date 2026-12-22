@@ -60,9 +60,16 @@ def _get(path: str, **params):
     return json.loads(body)
 
 
-# Early look at the whole week: main lines for the core props only (6 credits a game)
+# Left out of the normal pull to save credits: interceptions (the model has no skill there)
+# and alternates for attempts / completions.  Name them in ODDS_MARKETS to get them back.
+SKIP_MARKETS = {"player_pass_interceptions", "player_rush_attempts_alternate",
+                "player_pass_completions_alternate", "player_pass_attempts_alternate"}
+
+# Early look at the whole week: core props and their alternate lines (up to 11 credits a game)
 PREVIEW_MARKETS = ["player_pass_yds", "player_pass_tds", "player_rush_yds",
                    "player_receptions", "player_reception_yds", "player_anytime_td"]
+PREVIEW_ALTS = ["player_pass_yds_alternate", "player_pass_tds_alternate", "player_rush_yds_alternate",
+                "player_receptions_alternate", "player_reception_yds_alternate"]
 
 
 def fetch_api(regions="us", bookmakers=None, markets=None, event_filter=None) -> pd.DataFrame:
@@ -76,7 +83,7 @@ def fetch_api(regions="us", bookmakers=None, markets=None, event_filter=None) ->
     if "ODDS_API_KEY" not in os.environ:
         raise SystemExit("Set ODDS_API_KEY (free key at the-odds-api.com) or pass --odds FILE.csv")
     events = _get(f"/sports/{SPORT}/events")
-    markets = markets or list(MARKETS)
+    markets = markets or [m for m in MARKETS if m not in SKIP_MARKETS]
     rows = []
     for ev in events:
         home, away = TEAM_ABBR.get(ev["home_team"]), TEAM_ABBR.get(ev["away_team"])

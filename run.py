@@ -113,7 +113,7 @@ def cmd_slate(a):
     page = report.build(ranked, meta, inj, wk, season, src, a.model_weight, synthetic, cal_txt)
     (OUT / f"props_{tag}.html").write_text(page)
     cols = ["player", "team", "stat", "side", "line", "price", "book", "p", "p_model", "p_market", "ev"]
-    for name in ("best_bets", "likeliest", "best_value"):
+    for name in ("best_bets", "best_alts", "likeliest", "best_value"):
         print(f"\n=== {name} ===")
         print(ranked[name][cols].head(12).round(3).to_string(index=False))
     print(f"\nreport -> {OUT / f'props_{tag}.html'}")
@@ -189,13 +189,15 @@ def cmd_update(a):
             horizon = now + pd.Timedelta(days=a.odds_days)
             pulls = int((os.environ.get("ODDS_PULLS") or "1").strip() or 1)
             close_h = float((os.environ.get("ODDS_CLOSE_HOURS") or "6").strip() or 6)
-            want, early = set(), set()
+            want, early, early_alts = set(), set(), set()
             preview = (os.environ.get("ODDS_PREVIEW") or "").strip().lower() == "true"
             for r in pending.itertuples():
                 f = cache / f"{r.game_id}.csv"
                 if not (now < r.kickoff <= horizon):
                     if preview and not f.exists():
                         early.add((r.home_team, r.away_team))
+                    elif preview and not pd.read_csv(f, usecols=["alt"]).alt.any():
+                        early_alts.add((r.home_team, r.away_team))
                     continue
                 # an early (preview) pull never replaces the full pull near kickoff
                 if not f.exists() or "preview" in pd.read_csv(f, nrows=0).columns:
@@ -205,10 +207,19 @@ def cmd_update(a):
                     if last < r.kickoff - pd.Timedelta(hours=close_h):
                         want.add((r.home_team, r.away_team))
             fresh = odds.fetch_api(bookmakers=a.books, event_filter=lambda h, aw, ko: (h, aw) in want) if want else pd.DataFrame()
-            looks = odds.fetch_api(bookmakers=a.books, markets=odds.PREVIEW_MARKETS,
+            looks = odds.fetch_api(bookmakers=a.books, markets=odds.PREVIEW_MARKETS + odds.PREVIEW_ALTS,
                                    event_filter=lambda h, aw, ko: (h, aw) in early) if early else pd.DataFrame()
             if len(looks):
                 looks["preview"] = True
+            if early_alts:  # early main lines are already here: add only the alternates
+                more = odds.fetch_api(bookmakers=a.books, markets=odds.PREVIEW_ALTS,
+                                      event_filter=lambda h, aw, ko: (h, aw) in early_alts)
+                for (h, aw), grp in (more.groupby(["home_team", "away_team"]) if len(more) else ()):
+                    f = cache / f"{gid[(h, aw)]}.csv"
+                    old = pd.read_csv(f)
+                    keep = {k: old[k].iloc[0] for k in ("fetched_at", "outs", "preview") if k in old}
+                    pd.concat([old, grp.assign(**keep)], ignore_index=True).to_csv(f, index=False)
+                print(f"added early alternate lines: {len(more)} prices for {len(early_alts)} games")
             for pull in (fresh, looks):
                 if pull.empty:
                     continue

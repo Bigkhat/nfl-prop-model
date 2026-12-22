@@ -60,6 +60,7 @@ def _clean(o):
 def ladders(sims: dict) -> dict:
     """Calibrated model P(over) at lines spanning the player's 10th-90th percentile."""
     cal = pricing.load_cal()
+    center = pricing.load_center()
     L = learn.load()
     out: dict = {}
     for (pid, stat), arr in sims.items():
@@ -75,6 +76,7 @@ def ladders(sims: dict) -> dict:
         for line_ in lines:
             p = float((arr > line_).mean())
             pb = float(backtest.apply_cal(p, ab)) if ab else p
+            pb = float(pricing.recenter(pb, center.get(stat, 0.0)))
             rows.append([line_, float(learn.apply_cal(pb, L))])
         if rows:
             out.setdefault(pid, {})[stat] = rows
@@ -98,7 +100,7 @@ def _offers_payload(ranked: dict) -> list[dict]:
 
 def _picks(ranked: dict, scope: str) -> list[dict]:
     out = []
-    for name in ("best_bets", "likeliest", "best_value"):
+    for name in ("best_bets", "best_alts", "likeliest", "best_value"):
         for r in ranked[name].to_dict("records"):
             out.append(dict(scope=scope, list=name, key=_offer_key(r), game_id=r["game_id"]))
     return out

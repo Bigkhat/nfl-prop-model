@@ -54,8 +54,11 @@ Each game is pulled **once** by default: about 20 credits with all markets, abou
 market list. The cached lines are re-priced against fresh projections and injury news on every later run.
 
 **Early lines:** to see the whole week before the normal pull, use Actions -> Update NFL props -> Run workflow
-and tick the preview box (or push a change to `.github/refresh-now`). It pulls main lines for six core markets,
-6 credits a game, once per game. The full pull, with alt lines, still happens within `ODDS_DAYS` of kickoff.
+and tick the preview box (or push a change to `.github/refresh-now`). It pulls six core markets plus their alternate
+lines, up to 11 credits a game, once per game. The full pull, with alt lines, still happens within `ODDS_DAYS` of kickoff.
+
+**Market centering:** the model's average lean against the books is removed per stat (`data/market_center.json`),
+so picks come from differences between players, not from being under (or over) on every line at once.
 
 ## Weekly learning loop
 Every Tuesday (`python run.py learn`) the model re-grades finished games against the **real

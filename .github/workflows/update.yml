@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       preview:
-        description: "Also pull early lines for every game this week (6 credits a game)"
+        description: "Also pull early lines for every game this week with alternates (up to 11 credits a game)"
         type: boolean
         default: false
       odds:
@@ -79,7 +79,7 @@ jobs:
         run: |
           git config user.name "props-bot"
           git config user.email "props-bot@users.noreply.github.com"
-          git add site/weeks data/calibration.json data/learning.json output/backtest.txt 2>/dev/null || true
+          git add site/weeks data/calibration.json data/learning.json data/market_center.json output/backtest.txt 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Update props $(date -u +%Y-%m-%dT%H:%MZ)"
           git push
 

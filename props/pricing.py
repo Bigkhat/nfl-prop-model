@@ -105,6 +105,43 @@ def market_scale(arr: np.ndarray, pts: pd.DataFrame) -> float | None:
     return float(best)
 
 
+ALT_MARGIN = 1.045  # about the margin on one side of a normal two-way line
+
+CENTER_PATH = data.DATA / "market_center.json"
+CENTER_K = 20      # lines' worth of trust in the last full slate's value
+CENTER_MIN = 40    # only a slate with this many lines updates the stored value
+
+
+def load_center() -> dict:
+    return json.loads(CENTER_PATH.read_text()) if CENTER_PATH.exists() else {}
+
+
+def recenter(p, shift):
+    return _sig(_logit(p) + shift)
+
+
+def market_center(fair: pd.DataFrame, sims: dict, cal: dict) -> dict:
+    """Per-stat shift that removes the model's AVERAGE lean against the market.
+
+    If the model is under the books on nearly every rushing line, that is far more likely
+    a bias in the model than every line being wrong.  What is left after the shift is how
+    the model ranks players against each other, which is where a real edge can be."""
+    prior = load_center()
+    out = dict(prior)
+    for st, pts in fair[fair.stat != "anytime_td"].groupby("stat"):
+        ab = cal.get(CAL_ALIAS.get(st, st))
+        # one line per player (the one nearest 50/50) so alternates don't dominate
+        pts = pts.assign(d=(pts.fair_over - .5).abs()).sort_values("d").drop_duplicates("player_id")
+        p = np.array([_p_over(sims[(r.player_id, st)], r.line) for r in pts.itertuples()])
+        p = backtest.apply_cal(p, ab) if ab else p
+        gap = np.clip(_logit(pts.fair_over.values) - _logit(p), -1.5, 1.5)
+        out[st] = float((gap.sum() + CENTER_K * prior.get(st, 0.0)) / (len(gap) + CENTER_K))
+        if len(gap) >= CENTER_MIN:
+            prior[st] = round(float(gap.mean()), 4)
+    CENTER_PATH.write_text(json.dumps(prior, indent=1, sort_keys=True))
+    return out
+
+
 def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=None,
           history: pd.DataFrame | None = None) -> pd.DataFrame:
     cal = load_cal()
@@ -119,12 +156,16 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=Non
     for (pid, st), pts in fair.groupby(["player_id", "stat"]):
         if st != "anytime_td":
             scales[(pid, st)] = market_scale(sims[(pid, st)], pts)
+    # what books actually charge at each line (median across books)
+    paid = o.assign(imp=implied_prob(o.price)).groupby(["player_id", "stat", "line", "side"]).imp.median()
+    center = market_center(fair, sims, cal)
     rows = []
     for r in o.itertuples(index=False):
         arr = sims[(r.player_id, r.stat)]
         p_raw = float(arr.mean()) if r.stat == "anytime_td" else _p_over(arr, r.line)
         ab = cal.get(CAL_ALIAS.get(r.stat, r.stat))
         p_base = float(backtest.apply_cal(p_raw, ab)) if ab else p_raw
+        p_base = float(recenter(p_base, center.get(r.stat, 0.0)))
         p_cal = float(learn.apply_cal(p_base, L))
         # market probability of OVER
         key = (r.player_id, r.stat, r.line)
@@ -132,6 +173,10 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=Non
             pm, src = float(fair_idx.loc[key, "fair_over"]), "two-way"
         elif scales.get((r.player_id, r.stat)):
             pm, src = _p_over(arr * scales[(r.player_id, r.stat)], r.line), "market-dist"
+            # The curve is only an estimate.  A book's price already includes its margin, so
+            # the fair chance can't be above what the price implies: cap it there.
+            cap = float(paid[(r.player_id, r.stat, r.line, r.side)]) / ALT_MARGIN
+            pm = min(pm, cap) if r.side == "over" else max(pm, 1 - cap)
         else:  # one-way only: strip a typical overround
             ov = ONE_WAY_OVERROUND.get(r.stat, DEFAULT_ONE_WAY)
             imp = float(implied_prob(r.price))
@@ -212,4 +257,8 @@ def rank(df: pd.DataFrame, min_ev=0.0, min_p_value=0.40, top=25, include_low_ski
     core = d[(d.p >= 0.58) & (d.ev >= 0.03) & (d.edge > 0)].copy()
     core["score"] = core.ev * core.p
     core = core.sort_values("score", ascending=False).drop_duplicates(one).head(top)
-    return dict(best_bets=core, likeliest=likeliest, best_value=value, all=d)
+    # alternate lines: more likely than not, +EV, and the model likes them more than the market
+    alts = d[d.alt & (d.p >= 0.50) & (d.ev > 0) & (d.edge > 0)].copy()
+    alts["score"] = alts.ev * alts.p
+    alts = alts.sort_values("score", ascending=False).drop_duplicates(one).head(top)
+    return dict(best_alts=alts, best_bets=core, likeliest=likeliest, best_value=value, all=d)

@@ -67,7 +67,7 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </div>
 <script>
 const LABEL={pass_yds:"Pass Yds",pass_att:"Pass Att",pass_cmp:"Completions",pass_tds:"Pass TDs",pass_int:"INTs",rush_yds:"Rush Yds",rush_att:"Rush Att",receptions:"Receptions",rec_yds:"Rec Yds",rush_rec_yds:"Rush+Rec Yds",pass_rush_yds:"Pass+Rush Yds",anytime_td:"Anytime TD"};
-const LISTS={best_bets:["Best bets","≥58% to hit and ≥+3% EV, model agrees with the market's lean"],likeliest:["Likeliest to hit","Highest hit probability that is still +EV (no juice beyond −400)"],best_value:["Best value","Highest EV with ≥40% hit probability where the model beats the market"]};
+const LISTS={best_bets:["Best bets","≥58% to hit and ≥+3% EV, model agrees with the market's lean"],best_alts:["Best alternate lines","Alternate lines with ≥50% to hit and +EV, one per player and stat"],likeliest:["Likeliest to hit","Highest hit probability that is still +EV (no juice beyond −400)"],best_value:["Best value","Highest EV with ≥40% hit probability where the model beats the market"]};
 let IDX=null, RES=null, RF={week:"",list:"",result:""}, W=null, sel="all", tab="picks", offerByKey={}, playersById={}, F={team:"",pos:"",stat:"",side:"",alt:"",minp:25,ev:false,q:"",sort:"ev",dir:-1};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
