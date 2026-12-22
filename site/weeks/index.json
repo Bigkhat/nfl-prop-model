@@ -2,6 +2,14 @@
  "weeks": [
   {
    "season": 2026,
+   "week": 16,
+   "label": "Week 16",
+   "file": "2026_16.json",
+   "n_games": 16,
+   "updated": "2026-12-22T10:30:34.129023+00:00"
+  },
+  {
+   "season": 2026,
    "week": 15,
    "label": "Week 15",
    "file": "2026_15.json",
@@ -11,10 +19,66 @@
  ],
  "current": {
   "season": 2026,
-  "week": 15
+  "week": 16
  },
- "updated": "2026-12-21T04:54:08.027287+00:00",
+ "updated": "2026-12-22T10:30:34.129023+00:00",
  "record": {
-  "2026": {}
+  "2026": {
+   "best_bets": {
+    "win": 6,
+    "loss": 1,
+    "push": 0,
+    "units": 4.194,
+    "hit_rate": 0.857,
+    "roi": 0.599
+   },
+   "likeliest": {
+    "win": 13,
+    "loss": 11,
+    "push": 0,
+    "units": -1.681,
+    "hit_rate": 0.542,
+    "roi": -0.07
+   },
+   "best_value": {
+    "win": 10,
+    "loss": 15,
+    "push": 0,
+    "units": -4.242,
+    "hit_rate": 0.4,
+    "roi": -0.17
+   }
+  }
+ },
+ "learning": {
+  "n": 0,
+  "model_weight": 0.4,
+  "cal": {
+   "a": 1.0,
+   "b": 0.0
+  },
+  "metrics": null,
+  "clv": {
+   "n": 0,
+   "avg": null,
+   "beat_close": null
+  },
+  "notes": [
+   "calibration waiting for data (0/150)",
+   "model weight held at 0.40 until 200 graded lines (0 so far)"
+  ],
+  "updated": "2026-12-22T10:30:03.702831+00:00",
+  "min_cal": 150,
+  "min_weight": 200,
+  "history": [
+   {
+    "date": "2026-12-22",
+    "n": 0,
+    "model_weight": 0.4,
+    "a": 1.0,
+    "b": 0.0,
+    "clv_avg": null
+   }
+  ]
  }
 }

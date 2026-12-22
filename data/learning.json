@@ -1,0 +1,28 @@
+{
+ "model_weight": 0.4,
+ "cal": {
+  "a": 1.0,
+  "b": 0.0
+ },
+ "n": 0,
+ "history": [
+  {
+   "date": "2026-12-22",
+   "n": 0,
+   "model_weight": 0.4,
+   "a": 1.0,
+   "b": 0.0,
+   "clv_avg": null
+  }
+ ],
+ "updated": "2026-12-22T10:30:03.702831+00:00",
+ "clv": {
+  "n": 0,
+  "avg": null,
+  "beat_close": null
+ },
+ "notes": [
+  "calibration waiting for data (0/150)",
+  "model weight held at 0.40 until 200 graded lines (0 so far)"
+ ]
+}
