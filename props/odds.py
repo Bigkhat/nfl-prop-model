@@ -60,6 +60,11 @@ def _get(path: str, **params):
     return json.loads(body)
 
 
+# Early look at the whole week: main lines for the core props only (6 credits a game)
+PREVIEW_MARKETS = ["player_pass_yds", "player_pass_tds", "player_rush_yds",
+                   "player_receptions", "player_reception_yds", "player_anytime_td"]
+
+
 def fetch_api(regions="us", bookmakers=None, markets=None, event_filter=None) -> pd.DataFrame:
     """Each (event x market x region) costs API credits; narrow with bookmakers/markets.
     Env overrides: ODDS_BOOKS (comma list), ODDS_MARKETS (comma list of odds-api keys)."""

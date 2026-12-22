@@ -189,24 +189,35 @@ def cmd_update(a):
             horizon = now + pd.Timedelta(days=a.odds_days)
             pulls = int((os.environ.get("ODDS_PULLS") or "1").strip() or 1)
             close_h = float((os.environ.get("ODDS_CLOSE_HOURS") or "6").strip() or 6)
-            want = set()
+            want, early = set(), set()
+            preview = (os.environ.get("ODDS_PREVIEW") or "").strip().lower() == "true"
             for r in pending.itertuples():
-                if not (now < r.kickoff <= horizon):
-                    continue
                 f = cache / f"{r.game_id}.csv"
-                if not f.exists():
+                if not (now < r.kickoff <= horizon):
+                    if preview and not f.exists():
+                        early.add((r.home_team, r.away_team))
+                    continue
+                # an early (preview) pull never replaces the full pull near kickoff
+                if not f.exists() or "preview" in pd.read_csv(f, nrows=0).columns:
                     want.add((r.home_team, r.away_team))
                 elif pulls >= 2 and r.kickoff - now <= pd.Timedelta(hours=close_h):
                     last = pd.Timestamp(pd.read_csv(f, usecols=["fetched_at"]).fetched_at.iloc[0])
                     if last < r.kickoff - pd.Timedelta(hours=close_h):
                         want.add((r.home_team, r.away_team))
             fresh = odds.fetch_api(bookmakers=a.books, event_filter=lambda h, aw, ko: (h, aw) in want) if want else pd.DataFrame()
-            if len(fresh):
-                for (h, aw), grp in fresh.groupby(["home_team", "away_team"]):
+            looks = odds.fetch_api(bookmakers=a.books, markets=odds.PREVIEW_MARKETS,
+                                   event_filter=lambda h, aw, ko: (h, aw) in early) if early else pd.DataFrame()
+            if len(looks):
+                looks["preview"] = True
+            for pull in (fresh, looks):
+                if pull.empty:
+                    continue
+                for (h, aw), grp in pull.groupby(["home_team", "away_team"]):
                     if (h, aw) in gid:
                         outs = "|".join(f"{t}:{n}" for t in (h, aw) for n in sorted(out_now.get(t, ())))
                         grp.assign(fetched_at=now.isoformat(), outs=outs or "none").to_csv(cache / f"{gid[(h, aw)]}.csv", index=False)
-            print(f"pulled odds for {len(want)} games (pulls per game: {pulls})")
+            print(f"pulled odds for {len(want)} games (pulls per game: {pulls}); "
+                  f"early lines: {looks.groupby(['home_team', 'away_team']).ngroups if len(looks) else 0} of {len(early)} games")
         else:
             print("ODDS_API_KEY not set: using cached odds only (if any)")
         parts = []

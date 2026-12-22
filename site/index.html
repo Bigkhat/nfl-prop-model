@@ -153,7 +153,7 @@ function render(){
    <div><span class="mut">${g.away} implied</span><b>${g.implied?.[g.away]?.toFixed(1)??"–"}</b><span class="mut">${vol(g.away)}</span></div>
    <div><span class="mut">${g.home} implied</span><b>${g.implied?.[g.home]?.toFixed(1)??"–"}</b><span class="mut">${vol(g.home)}</span></div>
    <div><span class="mut">Weather</span><b>${wx(g.weather)}</b><span class="mut">${g.weather?.source||""}</span></div>
-   <div><span class="mut">Odds as of</span><b>${g.odds_time?new Date(g.odds_time).toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"}):"–"}</b><span class="mut">${g.odds_time?"":"not priced yet"}</span></div></div>
+   <div><span class="mut">Odds as of</span><b>${g.odds_time?new Date(g.odds_time).toLocaleString([], {weekday:"short",hour:"numeric",minute:"2-digit"}):"–"}</b><span class="mut">${g.odds_time?(new Date(g.kickoff)-new Date(g.odds_time)>864e5?"early lines, may move":""):"not priced yet"}</span></div></div>
    ${inj?`<h3>Injury report</h3><ul class="inj">${inj}</ul>`:`<p class="mut">No skill-position players on the injury report.</p>`}
    ${g.news_after_odds?`<div class="warnbox" style="margin:10px 0 0"><b>Status changed since these odds were pulled:</b> ${Object.entries(g.news_after_odds).map(([t,n])=>`${t}: ${n.map(esc).join(", ")}`).join(" · ")}. Projections are updated but the prices are old, so that team is left out of the picks. Check the current price at your book.</div>`:""}</div>
    <div class="card"><div class="tabs">${[["picks","Picks"],["lines","All lines"],["proj","Projections"]].map(([k,n])=>`<div class="tab ${tab===k?"on":""}" data-t="${k}">${n}</div>`).join("")}</div><div id="tabbody"></div></div>`;

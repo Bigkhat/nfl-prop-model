@@ -53,6 +53,10 @@ Optional repository variables: `ODDS_DAYS` (default 1), `ODDS_BOOKS` (e.g. `draf
 Each game is pulled **once** by default: about 20 credits with all markets, about 10 with the reduced
 market list. The cached lines are re-priced against fresh projections and injury news on every later run.
 
+**Early lines:** to see the whole week before the normal pull, use Actions -> Update NFL props -> Run workflow
+and tick the preview box (or push a change to `.github/refresh-now`). It pulls main lines for six core markets,
+6 credits a game, once per game. The full pull, with alt lines, still happens within `ODDS_DAYS` of kickoff.
+
 ## Weekly learning loop
 Every Tuesday (`python run.py learn`) the model re-grades finished games against the **real
 sportsbook lines it priced**, one main line per player/stat/game, and updates `data/learning.json`:
