@@ -51,7 +51,25 @@ td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .lad td,.lad th{padding:3px 8px;font-size:12px}.pc.wide{grid-column:1/-1}.lad{width:auto;min-width:60%}
 .inj li{margin:2px 0}
 .rec{display:flex;gap:8px;flex-wrap:wrap}
-@media (max-width:860px){.layout{grid-template-columns:1fr}nav{flex-direction:row;overflow-x:auto}.g{min-width:170px}}
+@media (max-width:1000px){.layout{grid-template-columns:1fr}nav{flex-direction:row;overflow-x:auto}.g{min-width:170px}}
+/* phones: each table row becomes a compact card, so nothing is squeezed off-screen */
+@media (max-width:1000px){
+header{position:static;padding:10px 12px;gap:6px 12px}.layout{padding:10px 12px;gap:10px}.card{padding:12px;margin-bottom:10px}
+.ghead{gap:4px 16px}.kv{gap:8px 18px}.inj{padding-left:20px}.card>h3:first-child{margin-top:0}
+.pk,.pk tbody,.rs,.rs tbody{display:block}
+.pk tr,.rs tr{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.pk td,.rs td,.pk td.n,.rs td.n{display:block;padding:0;border:0;text-align:left;min-width:0}
+.pk tr:has(th),.rs tr:has(th){display:none}
+.pk.sortable tr:has(th){display:flex;flex-wrap:wrap;gap:4px 14px}.pk th{border:0;padding:2px 0}.pk.sortable th:not([data-s]){display:none}
+.pk td:nth-child(1),.pk td:nth-child(2),.rs td:nth-child(1),.rs td:nth-child(2),.rs td:nth-child(7),.rs td:nth-child(8){grid-column:span 2}
+.pk td.why{grid-column:1/-1;max-width:none}.pk td.why:empty{display:none}
+.pk td.n::before,.rs td:nth-child(n+3)::before{display:block;font-size:11px;font-weight:400;color:var(--mut)}
+.pk td:nth-child(3)::before{content:"Price"}.pk td:nth-child(4)::before{content:"Hit prob"}.pk td:nth-child(5)::before{content:"Season"}
+.pk td:nth-child(6)::before{content:"Model"}.pk td:nth-child(7)::before{content:"Market"}.pk td:nth-child(8)::before{content:"EV"}.pk td:nth-child(9)::before{content:"¼ Kelly"}
+.pk td:nth-child(8){order:1}.pk td:nth-child(6),.pk td:nth-child(7),.pk td:nth-child(9){order:2}.pk td.why{order:3}
+.rs td:nth-child(3)::before{content:"Result"}.rs td:nth-child(4)::before{content:"Actual"}.rs td:nth-child(5)::before{content:"Price"}.rs td:nth-child(6)::before{content:"Hit prob"}
+.rs td:nth-child(7)::before{content:"List"}.rs td:nth-child(8)::before{content:"Game"}
+}
 </style>
 </head>
 <body>
@@ -134,7 +152,7 @@ function pickTables(scope,showGame){
   if(!W.has_odds)return `<div class="warnbox">No sportsbook odds were loaded for this update, so there are no picks. The <b>Projections</b> tab shows each player's projected stats and the model's fair odds at every line.</div>`;
   return Object.entries(LISTS).map(([k,[n,d]])=>{
     const rows=W.picks.filter(p=>p.scope===scope&&p.list===k).map(p=>offerByKey[p.key]).filter(Boolean);
-    return `<h3>${n}</h3><div class="mut">${d}</div>`+(rows.length?`<div class="wrap"><table>${HEAD}${rows.map(o=>offerRow(o,showGame)).join("")}</table></div>`:`<p class="mut">No qualifying lines.</p>`);
+    return `<h3>${n}</h3><div class="mut">${d}</div>`+(rows.length?`<div class="wrap"><table class="pk">${HEAD}${rows.map(o=>offerRow(o,showGame)).join("")}</table></div>`:`<p class="mut">No qualifying lines.</p>`);
   }).join("");
 }
 function render(){
@@ -178,7 +196,7 @@ function renderResults(){
    <div class="filters" style="margin-top:10px">${opt("week",weeks.map(w=>[id(w),`${w.season} · ${w.label}`]),"All weeks")}${opt("list",Object.entries(LISTS).map(([k,[n]])=>[k,n]),"All lists")}${opt("result",[["win","Wins"],["loss","Losses"],["push","Pushes"],["void","Void (did not play)"],["pending","Awaiting stats"]],"All results")}</div>
    <div class="wrap"><table style="width:auto"><tr><th>List</th><th>Record</th><th>Hit rate</th><th>Units</th></tr>${sum}</table></div></div>`+
    shown.map(w=>{const r=rec(w.picks);return `<div class="card"><div class="ghead"><h3 style="margin:0">${w.season} · ${esc(w.label)}</h3><span>${r.txt} · ${r.pct} · ${r.u}${r.void?` · ${r.void} void`:""}${r.wait?` · ${r.wait} awaiting stats`:""}</span></div>`+
-    (w.picks.length?`<div class="wrap"><table><tr><th>Player</th><th>Pick</th><th>Result</th><th>Actual</th><th>Price</th><th>Hit prob</th><th>List</th><th>Game</th></tr>${w.picks.map(p=>`<tr><td><b>${esc(p.player)}</b><div class="mut">${p.team} ${p.position}</div></td><td>${bet(p)}${p.alt?'<span class="alt">ALT</span>':""}</td><td><span class="res ${p.result}">${p.result==="pending"?"Awaiting stats":p.result.toUpperCase()}</span></td><td class="n"><b>${p.actual??"–"}</b></td><td class="n">${am(p.price)}<div class="mut">${esc(p.book)}</div></td><td class="n">${pct(p.p)}</td><td class="mut">${p.lists.map(l=>LISTS[l][0]).join(", ")}</td><td>${esc(p.game)}<div class="mut">${p.score?p.score.away+"-"+p.score.home:""}</div></td></tr>`).join("")}</table></div>`:`<p class="mut">No picks match these filters.</p>`)+`</div>`}).join("");
+    (w.picks.length?`<div class="wrap"><table class="rs"><tr><th>Player</th><th>Pick</th><th>Result</th><th>Actual</th><th>Price</th><th>Hit prob</th><th>List</th><th>Game</th></tr>${w.picks.map(p=>`<tr><td><b>${esc(p.player)}</b><div class="mut">${p.team} ${p.position}</div></td><td>${bet(p)}${p.alt?'<span class="alt">ALT</span>':""}</td><td><span class="res ${p.result}">${p.result==="pending"?"Awaiting stats":p.result.toUpperCase()}</span></td><td class="n"><b>${p.actual??"–"}</b></td><td class="n">${am(p.price)}<div class="mut">${esc(p.book)}</div></td><td class="n">${pct(p.p)}</td><td class="mut">${p.lists.map(l=>LISTS[l][0]).join(", ")}</td><td>${esc(p.game)}<div class="mut">${p.score?p.score.away+"-"+p.score.home:""}</div></td></tr>`).join("")}</table></div>`:`<p class="mut">No picks match these filters.</p>`)+`</div>`}).join("");
   document.querySelectorAll("[data-r]").forEach(e=>e.onchange=()=>{RF[e.dataset.r]=e.value;renderResults()});
 }
 function renderLines(g,tb){
@@ -197,7 +215,7 @@ function renderLines(g,tb){
   function draw(){
     let r=all.filter(o=>(!F.team||o.team===F.team)&&(!F.pos||o.position===F.pos)&&(!F.stat||o.stat===F.stat)&&(!F.side||o.side===F.side)&&(!F.alt||(F.alt==="alt")===!!o.alt)&&o.p*100>=+F.minp&&(!F.ev||o.ev>0)&&(!F.q||o.player.toLowerCase().includes(F.q.toLowerCase())));
     r.sort((a,b)=>{const x=a[F.sort],y=b[F.sort];if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return -1;return (x>y?1:x<y?-1:0)*F.dir});
-    $("#lt").innerHTML=`<div class="mut">${r.length} of ${all.length} lines (best price across books)</div><div class="wrap"><table><tr>${cols.map(([k,n])=>`<th data-s="${k}">${n}${F.sort===k?(F.dir>0?" ▲":" ▼"):""}</th>`).join("")}<th>Why</th></tr>${r.slice(0,400).map(o=>offerRow(o,false)).join("")}</table></div>`;
+    $("#lt").innerHTML=`<div class="mut">${r.length} of ${all.length} lines (best price across books)</div><div class="wrap"><table class="pk sortable"><tr>${cols.map(([k,n])=>`<th data-s="${k}">${n}${F.sort===k?(F.dir>0?" ▲":" ▼"):""}</th>`).join("")}<th>Why</th></tr>${r.slice(0,400).map(o=>offerRow(o,false)).join("")}</table></div>`;
     document.querySelectorAll("th[data-s]").forEach(e=>e.onclick=()=>{const k=e.dataset.s;F.dir=F.sort===k?-F.dir:-1;F.sort=k;draw()});
   }
   draw();
