@@ -160,7 +160,7 @@ function render(){
   const warn=W.synthetic?`<div class="warnbox"><b>Synthetic odds.</b> These prices were generated to test the pipeline. They are not real sportsbook lines.</div>`:"";
   if(sel==="results"){renderResults();return}
   if(sel==="all"){
-    $("#main").innerHTML=`<div class="card"><div class="ghead"><h2>${W.season} ${esc(W.label)}</h2><span class="mut">${W.offers.length} lines priced · model ${Math.round(W.model_weight*100)}% / market ${Math.round(100-W.model_weight*100)}%</span></div></div>${warn}<div class="card">${pickTables("week",true)}</div>${learningCard()}${methodCard()}`;
+    $("#main").innerHTML=`<div class="card"><div class="ghead"><h2>${W.season} ${esc(W.label)}</h2><span class="mut">${W.offers.length} lines priced · ${wtTxt()}</span></div></div>${warn}<div class="card">${pickTables("week",true)}</div>${learningCard()}${methodCard()}`;
     return;
   }
   const g=W.games.find(x=>x.id===sel);
@@ -193,9 +193,12 @@ function renderResults(){
   const shown=weeks.filter(w=>!RF.week||id(w)===RF.week).map(w=>({...w,picks:w.picks.filter(keep)}));
   const all=shown.flatMap(w=>w.picks);
   const sum=Object.entries(LISTS).map(([k,[n]])=>{const r=rec(all.filter(p=>p.lists.includes(k)));return `<tr><td><b>${n}</b></td><td class="n">${r.txt}</td><td class="n">${r.pct}</td><td class="n">${r.u}</td></tr>`}).join("");
+  const KIND={receptions:"Receiving",rec_yds:"Receiving",rush_yds:"Rushing",rush_att:"Rushing",rush_rec_yds:"Rushing",anytime_td:"Touchdowns"};
+  const kinds=["Passing","Rushing","Receiving","Touchdowns"].flatMap(k=>["over","under"].map(s=>[k,s,all.filter(p=>(KIND[p.stat]||"Passing")===k&&p.side===s)])).filter(x=>rec(x[2]).n)
+   .map(([k,s,ps])=>{const r=rec(ps);return `<tr><td><b>${k}</b> ${s}s</td><td class="n">${r.txt}</td><td class="n">${r.pct}</td><td class="n">${r.u}</td></tr>`}).join("");
   $("#main").innerHTML=`<div class="card"><h2 style="margin:0 0 4px">Past results</h2><div class="mut">Every pick the site has posted, at the price when it first appeared. Picks stay here even if later news took them off the page. Units assume 1 unit per pick. A pick can be on more than one list.</div>
    <div class="filters" style="margin-top:10px">${opt("week",weeks.map(w=>[id(w),`${w.season} · ${w.label}`]),"All weeks")}${opt("list",Object.entries(LISTS).map(([k,[n]])=>[k,n]),"All lists")}${opt("result",[["win","Wins"],["loss","Losses"],["push","Pushes"],["void","Void (did not play)"],["pending","Awaiting stats"]],"All results")}</div>
-   <div class="wrap"><table style="width:auto"><tr><th>List</th><th>Record</th><th>Hit rate</th><th>Units</th></tr>${sum}</table></div></div>`+
+   <div class="wrap"><table style="width:auto"><tr><th>List</th><th>Record</th><th>Hit rate</th><th>Units</th></tr>${sum}</table></div>${kinds?`<h3>By prop type</h3><div class="mut">Each pick counted once. Rush + receiving yards count as rushing.</div><div class="wrap"><table style="width:auto"><tr><th>Type</th><th>Record</th><th>Hit rate</th><th>Units</th></tr>${kinds}</table></div>`:""}</div>`+
    shown.map(w=>{const r=rec(w.picks);return `<div class="card"><div class="ghead"><h3 style="margin:0">${w.season} · ${esc(w.label)}</h3><span>${r.txt} · ${r.pct} · ${r.u}${r.void?` · ${r.void} void`:""}${r.wait?` · ${r.wait} awaiting stats`:""}</span></div>`+
     (w.picks.length?`<div class="wrap"><table class="rs"><tr><th>Player</th><th>Pick</th><th>Result</th><th>Actual</th><th>Price</th><th>Hit prob</th><th>List</th><th>Game</th></tr>${w.picks.map(p=>`<tr><td><b>${esc(p.player)}</b><div class="mut">${p.team} ${p.position}</div></td><td>${bet(p)}${p.alt?'<span class="alt">ALT</span>':""}</td><td><span class="res ${p.result}">${p.result==="pending"?"Awaiting stats":p.result.toUpperCase()}</span></td><td class="n"><b>${p.actual??"–"}</b></td><td class="n">${am(p.price)}<div class="mut">${esc(p.book)}</div></td><td class="n">${pct(p.p)}</td><td class="mut">${p.lists.map(l=>LISTS[l][0]).join(", ")}</td><td>${esc(p.game)}<div class="mut">${p.score?p.score.away+"-"+p.score.home:""}</div></td></tr>`).join("")}</table></div>`:`<p class="mut">No picks match these filters.</p>`)+`</div>`}).join("");
   document.querySelectorAll("[data-r]").forEach(e=>e.onchange=()=>{RF[e.dataset.r]=e.value;renderResults()});
@@ -249,15 +252,16 @@ function ladder(pid,stat){
   if(stat==="anytime_td"){const p=rows[0]?.[1];const o=best(.5,"over");return `<table class="lad"><tr><th>Model P(TD)</th><th>Fair</th><th>Scored this season</th><th>Best book</th></tr><tr><td>${pct(p)}</td><td>${fair(p)}</td><td>${sOver(.5)}</td><td>${cell(o)}</td></tr></table>`}
   return `<div class="wrap"><table class="lad"><tr><th>Line</th><th>P(over)</th><th>Season over</th><th>Season under</th><th>Fair over</th><th>Fair under</th><th>Book over</th><th>Book under</th></tr>${lines.map(r=>{const ov=r.fromOffer?offers.find(o=>o.line===r.line&&o.side==="over"):null;const p=r.fromOffer&&ov?ov.p_model:r.p;return `<tr><td>${r.line}</td><td>${pct(p)}</td><td>${sOver(r.line)}</td><td>${sUnder(r.line)}</td><td>${fair(p)}</td><td>${fair(1-p)}</td><td>${cell(best(r.line,"over"))}</td><td>${cell(best(r.line,"under"))}</td></tr>`}).join("")}</table></div>`;
 }
+function wtTxt(){const w=(IDX.learning||{}).weights;const f=x=>Math.round(x*100)+"%";return w?`trust in model vs books: rushing/passing ${f(w.rush_pass)}, receiving ${f(w.receiving)}`:`model ${f(W.model_weight)}`}
 function learningCard(){
   const L=IDX.learning;if(!L)return"";
   const m=L.metrics,c=L.clv||{};
-  const waiting=L.n<L.min_weight;
-  const prog=waiting?`<div class="mut">Collecting graded real lines: <b>${L.n}</b> of ${L.min_cal} needed for calibration, ${L.min_weight} for adjusting the model weight. About 100–150 main lines are graded per full week.</div>`:"";
-  const rows=[["Graded real lines",L.n],["Model vs market weight",`${Math.round(L.model_weight*100)}% / ${Math.round(100-L.model_weight*100)}%`],["Calibration (slope, shift)",`${L.cal.a.toFixed(3)}, ${L.cal.b>=0?"+":""}${L.cal.b.toFixed(3)}`]];
+  const gn=g=>((L.groups||{})[g]||{}).n||0;const waiting=!L.weights||Object.keys(L.weights).some(g=>gn(g)<L.min_weight);
+  const prog=waiting?`<div class="mut">Collecting graded real lines: <b>${L.n}</b> so far (${gn("receiving")} receiving, ${gn("rush_pass")} rushing/passing). Calibration starts at ${L.min_cal}; each group adjusts its own trust level from ${L.min_weight}.</div>`:"";
+  const rows=[["Graded real lines",L.n],["Trust in model vs books",wtTxt().replace("trust in model vs books: ","")],["Calibration (slope, shift)",`${L.cal.a.toFixed(3)}, ${L.cal.b>=0?"+":""}${L.cal.b.toFixed(3)}`]];
   if(m)rows.push(["Log loss: model / market / blend (lower is better)",`${m.logloss_model.toFixed(4)} / ${m.logloss_market.toFixed(4)} / ${m.logloss_blend.toFixed(4)}`]);
   rows.push(["Closing line value",c.n?`${sgn(c.avg)} avg over ${c.n} picks · beat the close ${pct(c.beat_close,0)}`:"Needs two odds pulls per game (ODDS_PULLS=2)"]);
-  const hist=(L.history||[]).map(h=>`${h.date}: weight ${Math.round(h.model_weight*100)}%, n=${h.n}`).join(" · ");
+  const hist=(L.history||[]).map(h=>`${h.date}: ${h.weights?`rush/pass ${Math.round(h.weights.rush_pass*100)}%, receiving ${Math.round(h.weights.receiving*100)}%`:`weight ${Math.round(h.model_weight*100)}%`}, n=${h.n}`).join(" · ");
   return `<div class="card"><h3>Model learning</h3>${prog}<table>${rows.map(([k,v])=>`<tr><td class="mut">${k}</td><td><b>${v}</b></td></tr>`).join("")}</table>
    <p class="mut">Every Tuesday the model re-grades last week against real sportsbook lines and adjusts its calibration and how much it trusts itself vs the market, in small capped steps. ${L.updated?"Last run "+new Date(L.updated).toLocaleDateString()+".":""}</p>${hist?`<div class="mut">${hist}</div>`:""}</div>`;
 }

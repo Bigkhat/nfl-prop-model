@@ -62,7 +62,8 @@ def cmd_backtest(a):
 
 
 def cmd_slate(a):
-    if a.model_weight is None:
+    fixed = a.model_weight is not None
+    if not fixed:
         a.model_weight = learn.load()["model_weight"]
     season, wk = current_season_week()
     season = a.season or season
@@ -99,7 +100,7 @@ def cmd_slate(a):
         offers = odds.load_csv(a.odds)
         src = a.odds
     print(f"{len(offers)} odds rows")
-    priced = pricing.price(offers, sims, meta, model_weight=a.model_weight,
+    priced = pricing.price(offers, sims, meta, model_weight=a.model_weight if fixed else None,
                            history=data.stats(season)[lambda d: d.gidx < season * 100 + wk])
     ranked = pricing.rank(priced, min_ev=a.min_ev, top=a.top, include_low_skill=a.include_low_skill,
                           max_favorite=a.max_favorite)
@@ -252,7 +253,7 @@ def cmd_update(a):
             offers, src = pd.concat(parts, ignore_index=True), "The Odds API"
     if offers is not None and len(offers) and len(meta):
         hist = data.stats(season)[lambda d: d.gidx < season * 100 + week]
-        priced = pricing.price(offers, sims, meta, model_weight=mw, history=hist)
+        priced = pricing.price(offers, sims, meta, model_weight=a.model_weight, history=hist)
         if len(priced):
             kw = dict(min_ev=a.min_ev, include_low_skill=False, max_favorite=a.max_favorite)
             # A player ruled out (or back in) after the odds pull makes that team's cached

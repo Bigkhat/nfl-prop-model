@@ -8,7 +8,8 @@ What it learns (data/learning.json, read by pricing.py):
   1. real-line calibration  p_model = sigmoid(a * logit(p_base) + b)
      p_base is the model after its proxy-line calibration; this second stage
      corrects it against what real lines actually did.
-  2. model_weight  how much to trust the model vs the no-vig market, chosen by
+  2. weights  how much to trust the model vs the no-vig market, learned separately for
+     receiving props and rushing / passing props, chosen by
      log loss on graded lines.  If the model isn't beating the books, its weight
      falls and it stops recommending phantom edges.
   3. closing-line value (CLV) of the picks, when odds were pulled more than once.
@@ -34,7 +35,12 @@ DEFAULT_W = 0.40
 W_BOUNDS = (0.10, 0.70)
 MAX_W_STEP = 0.10
 MIN_CAL = 150
-MIN_WEIGHT = 200
+MIN_WEIGHT = 100   # graded lines per group
+# Starting trust in the model.  Receiving starts lower: it is the model's weakest area in
+# the backtest, and in the first 7 games graded against real lines (185 receiving lines)
+# the books alone beat any blend, while rushing / passing lines favoured the model.
+GROUP_W = {"receiving": 0.20, "rush_pass": 0.40}
+RECEIVING = {"receptions", "rec_yds"}
 A_BOUNDS, B_BOUNDS = (0.70, 1.30), (-0.30, 0.30)
 SHRINK_N = 500  # pseudo-sample pulling fits toward the defaults
 
@@ -52,6 +58,16 @@ def load() -> dict:
     if PATH.exists():
         return json.loads(PATH.read_text())
     return dict(model_weight=DEFAULT_W, cal=dict(a=1.0, b=0.0), n=0, history=[])
+
+
+def group(stat: str) -> str:
+    return "receiving" if stat in RECEIVING else "rush_pass"
+
+
+def weight(stat: str | None, L: dict | None = None, g: str | None = None) -> float:
+    """Model weight for a stat (or a group)."""
+    g = g or group(stat)
+    return float((L or load()).get("weights", {}).get(g, GROUP_W[g]))
 
 
 def apply_cal(p_base, L: dict | None = None):
@@ -130,36 +146,42 @@ def update(weeks_dir) -> dict:
         notes.append(f"calibration a={out['cal']['a']:.3f} b={out['cal']['b']:+.3f}")
     else:
         notes.append(f"calibration waiting for data ({n}/{MIN_CAL})")
-    # 2. model vs market weight
+    # 2. model vs market weight, separately for receiving and for rushing / passing
     p_mod = apply_cal(df.p_base, out) if n else np.array([])
-    if n >= MIN_WEIGHT:
-        grid = np.round(np.arange(0.0, 0.81, 0.05), 2)
-        lm = _logit(p_mod)
-        lk = _logit(df.p_market.values)
-        losses = {float(w): _logloss(_sig(w * lm + (1 - w) * lk), df.y.values) for w in grid}
+    grp = df.stat.map(group).values if n else np.array([])
+    out["weights"] = {g: weight(None, prev, g) for g in GROUP_W}
+    out["groups"] = {}
+    grid = np.round(np.arange(0.0, 0.81, 0.05), 2)
+    for g, w_prev in list(out["weights"].items()):
+        m = grp == g
+        k = int(m.sum())
+        out["groups"][g] = dict(n=k)
+        if k < MIN_WEIGHT:
+            notes.append(f"{g}: model weight held at {w_prev:.2f} until {MIN_WEIGHT} graded lines ({k} so far)")
+            continue
+        lm, lk, y = _logit(p_mod[m]), _logit(df.p_market.values[m]), df.y.values[m]
+        losses = {float(w): _logloss(_sig(w * lm + (1 - w) * lk), y) for w in grid}
         w_fit = min(losses, key=losses.get)
-        w_t = DEFAULT_W + (w_fit - DEFAULT_W) * n / (n + SHRINK_N)
-        w_prev = prev["model_weight"]
+        w_t = GROUP_W[g] + (w_fit - GROUP_W[g]) * k / (k + SHRINK_N)
         w = w_prev + float(np.clip(w_t - w_prev, -MAX_W_STEP, MAX_W_STEP))
-        out["model_weight"] = float(np.clip(w, *W_BOUNDS))
-        out["weight_fit"] = w_fit
-        notes.append(f"model weight {w_prev:.2f} -> {out['model_weight']:.2f} (best fit {w_fit:.2f})")
-    else:
-        notes.append(f"model weight held at {prev['model_weight']:.2f} until {MIN_WEIGHT} graded lines ({n} so far)")
+        out["weights"][g] = float(np.clip(w, *W_BOUNDS))
+        out["groups"][g]["fit"] = w_fit
+        notes.append(f"{g}: model weight {w_prev:.2f} -> {out['weights'][g]:.2f} (best fit {w_fit:.2f}, n={k})")
+    out["model_weight"] = out["weights"]["rush_pass"]
+    w_line = np.array([out["weights"][g] for g in grp])
     # diagnostics
     if n:
         y = df.y.values
         out["metrics"] = dict(
             logloss_model=_logloss(p_mod, y), logloss_market=_logloss(df.p_market.values, y),
-            logloss_blend=_logloss(_sig(out["model_weight"] * _logit(p_mod)
-                                        + (1 - out["model_weight"]) * _logit(df.p_market.values)), y),
+            logloss_blend=_logloss(_sig(w_line * _logit(p_mod) + (1 - w_line) * _logit(df.p_market.values)), y),
             over_rate=float(y.mean()), model_mean=float(np.mean(p_mod)),
             market_mean=float(df.p_market.mean()),
             by_stat={s: int(c) for s, c in df.stat.value_counts().items()})
     out["clv"] = clv_summary(weeks_dir)
     out["notes"] = notes
     hist = prev.get("history", [])
-    hist.append(dict(date=out["updated"][:10], n=n, model_weight=out["model_weight"],
+    hist.append(dict(date=out["updated"][:10], n=n, model_weight=out["model_weight"], weights=out["weights"],
                      a=out["cal"]["a"], b=out["cal"]["b"],
                      clv_avg=out["clv"]["avg"]))
     out["history"] = hist[-60:]

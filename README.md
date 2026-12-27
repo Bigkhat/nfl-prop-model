@@ -70,12 +70,12 @@ games by how close the snap share was to the last two.
 Every Tuesday (`python run.py learn`) the model re-grades finished games against the **real
 sportsbook lines it priced**, one main line per player/stat/game, and updates `data/learning.json`:
 1. **Real-line calibration:** a second-stage correction of the model's probabilities.
-2. **Model vs market weight:** chosen by log loss on graded lines. If the model isn't beating
+2. **Model vs market weight:** learned separately for receiving props and rushing/passing props, chosen by log loss on graded lines. If the model isn't beating
    the books its weight falls, so it stops recommending edges that aren't real.
 3. **Closing line value (CLV):** whether picks beat the final pre-kickoff price. Needs
    `ODDS_PULLS=2` (a second odds pull within `ODDS_CLOSE_HOURS` of kickoff, about double the credits).
 
-Guardrails: nothing changes until 150 graded lines (calibration) and 200 (weight); fits are shrunk
+Guardrails: nothing changes until 150 graded lines (calibration) and 100 per group (weight); fits are shrunk
 toward the defaults by sample size; the weight moves at most 0.10 a week, within 0.10–0.70;
 the calibration slope stays within 0.7–1.3 and the shift within ±0.3. Progress is shown in the
 site's **Model learning** panel.

@@ -390,6 +390,7 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
 def learning_summary() -> dict:
     L = learn.load()
     return dict(n=L.get("n", 0), model_weight=L["model_weight"], cal=L["cal"],
+                weights={g: learn.weight(None, L, g) for g in learn.GROUP_W}, groups=L.get("groups", {}),
                 metrics=L.get("metrics"), clv=L.get("clv"), notes=L.get("notes", []),
                 updated=L.get("updated"), min_cal=learn.MIN_CAL, min_weight=learn.MIN_WEIGHT,
                 history=L.get("history", [])[-12:])

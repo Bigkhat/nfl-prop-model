@@ -146,8 +146,6 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=Non
           history: pd.DataFrame | None = None) -> pd.DataFrame:
     cal = load_cal()
     L = learn.load()  # weekly learning loop: real-line calibration + model/market weight
-    if model_weight is None:
-        model_weight = L["model_weight"]
     o = match_players(offers, meta)
     o = o[[(pid, st) in sims for pid, st in zip(o.player_id, o.stat)]]
     fair = market_fair(o)
@@ -186,7 +184,8 @@ def price(offers: pd.DataFrame, sims: dict, meta: pd.DataFrame, model_weight=Non
             p_m, p_k, p_r, p_b = 1 - pm, 1 - p_cal, 1 - p_raw, 1 - p_base
         else:
             p_m, p_k, p_r, p_b = pm, p_cal, p_raw, p_base
-        p = float(_sig(model_weight * _logit(p_k) + (1 - model_weight) * _logit(p_m)))
+        w = learn.weight(r.stat, L) if model_weight is None else model_weight
+        p = float(_sig(w * _logit(p_k) + (1 - w) * _logit(p_m)))
         d = float(american_to_decimal(r.price))
         ev = p * d - 1
         kelly = max((p * d - 1) / (d - 1), 0)
