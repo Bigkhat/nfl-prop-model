@@ -157,6 +157,10 @@ def cmd_update(a):
     inj = inj[(inj.season == season) & (inj.week == week)]
     out_now = inj[inj.report_status.isin(["Out", "Doubtful"]) & inj.position.isin(["QB", "RB", "WR", "TE"])]
     out_now = {t: set(g.full_name) for t, g in out_now.groupby("team")}
+    # only players with a real role move the numbers (not the third tight end)
+    prof = players.profiles(season, season * 100 + week)
+    key = prof[(prof.tgt_share >= 0.08) | (prof.car_share >= 0.10) | (prof.att_share >= 0.5)]
+    key = {data.norm_name(n) for n in key.name}
     news = {}  # game_id -> {team: [players whose Out/Doubtful status changed since the odds pull]}
     pending = games[games.kickoff > now]
     manual = pd.read_csv(data.DATA / "adjustments.csv") if (data.DATA / "adjustments.csv").exists() else None
@@ -241,7 +245,7 @@ def cmd_update(a):
                     then = {tuple(x.split(":", 1)) for x in str(c.outs.iloc[0]).split("|") if ":" in x}
                     gm = pending[pending.game_id == g].iloc[0]
                     cur = {(t, n) for t in (gm.home_team, gm.away_team) for n in out_now.get(t, ())}
-                    for t, n in sorted(then ^ cur):
+                    for t, n in sorted(x for x in then ^ cur if data.norm_name(x[1]) in key):
                         news.setdefault(g, {}).setdefault(t, []).append(n)
                 parts.append(c)
         if parts:

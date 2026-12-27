@@ -60,6 +60,12 @@ lines, up to 11 credits a game, once per game. The full pull, with alt lines, st
 **Market centering:** the model's average lean against the books is removed per stat (`data/market_center.json`),
 so picks come from differences between players, not from being under (or over) on every line at once.
 
+**Pick record:** Past results lists every pick ever posted, at its first posted price, even if later news or a line
+move took it off the page. Best bets and Best alternate lines hold one pick per player; the other lists hold two.
+
+**Current role:** QB rushing share uses starts only, shrunk to the QB's own earlier seasons. RB carry share weights
+games by how close the snap share was to the last two.
+
 ## Weekly learning loop
 Every Tuesday (`python run.py learn`) the model re-grades finished games against the **real
 sportsbook lines it priced**, one main line per player/stat/game, and updates `data/learning.json`:

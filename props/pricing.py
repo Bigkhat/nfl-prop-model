@@ -249,16 +249,19 @@ def rank(df: pd.DataFrame, min_ev=0.0, min_p_value=0.40, top=25, include_low_ski
     # best price per exact bet across books
     d = d.sort_values("ev", ascending=False).drop_duplicates(["player_id", "stat", "side", "line"])
     one = ["player_id", "stat", "side"]  # one line per player/stat/side in each list
+
+    def spread(x, per_player):  # one player's props win and lose together: don't stack them
+        return x[x.groupby("player_id").cumcount() < per_player].head(top)
     likeliest = (d[d.ev >= min_ev].sort_values("p", ascending=False)
-                 .drop_duplicates(one).head(top))
+                 .drop_duplicates(one).pipe(spread, 2))
     value = (d[(d.p >= min_p_value) & (d.edge > 0)].sort_values("ev", ascending=False)
-             .drop_duplicates(one).head(top))
+             .drop_duplicates(one).pipe(spread, 2))
     # "best bets": likely AND +EV AND model agrees with direction
     core = d[(d.p >= 0.58) & (d.ev >= 0.03) & (d.edge > 0)].copy()
     core["score"] = core.ev * core.p
-    core = core.sort_values("score", ascending=False).drop_duplicates(one).head(top)
+    core = core.sort_values("score", ascending=False).drop_duplicates(one).pipe(spread, 1)
     # alternate lines: more likely than not, +EV, and the model likes them more than the market
     alts = d[d.alt & (d.p >= 0.50) & (d.ev > 0) & (d.edge > 0)].copy()
     alts["score"] = alts.ev * alts.p
-    alts = alts.sort_values("score", ascending=False).drop_duplicates(one).head(top)
+    alts = alts.sort_values("score", ascending=False).drop_duplicates(one).pipe(spread, 1)
     return dict(best_alts=alts, best_bets=core, likeliest=likeliest, best_value=value, all=d)

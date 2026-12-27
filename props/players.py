@@ -129,6 +129,7 @@ def profiles(season: int, G: int) -> pd.DataFrame:
     P["att_share"] = wsum("attempts", "ws") / wsum("team_att", "ws").clip(1e-9)
     P["rz_share"] = wsum("rz_opp", "ws") / wsum("team_rz", "ws").clip(1e-9)
     P["xtd_share"] = wsum("xtd", "ws") / wsum("team_xtd", "ws").clip(1e-9)
+    _role_shares(P, d, season, G)
     tds = wsum("rushing_tds", "we") + wsum("receiving_tds", "we")
     P["td_share_raw"] = tds / wsum("team_tds", "we").clip(1e-9)
     team_tds_w = wsum("team_tds", "we")
@@ -149,7 +150,10 @@ def profiles(season: int, G: int) -> pd.DataFrame:
     P["cr"] = shrink(rec, tg, pos.map(pm.cr).fillna(0.65), 25)
     P["ypr"] = shrink(wsum("receiving_yards", "we"), rec, pos.map(pm.ypr).fillna(10), 20)
     car = wsum("carries", "we")
-    P["ypc"] = shrink(wsum("rushing_yards", "we"), car, pos.map(pm.ypc).fillna(4.3), 50)
+    ypc0 = pos.map(pm.ypc).fillna(4.3)
+    c = data.qb_career(season).reindex(P.index)
+    ypc0 = ((c.rushing_yards + ypc0 * 50) / (c.carries + 50)).fillna(ypc0)  # QBs: career rate
+    P["ypc"] = shrink(wsum("rushing_yards", "we"), car, ypc0, 50)
     att, cmp = wsum("attempts", "we"), wsum("completions", "we")
     qb = pm.loc["QB"] if "QB" in pm.index else pm.mean()
     P["cmp"] = shrink(cmp, att, qb.cmp, 80)
@@ -172,6 +176,44 @@ def profiles(season: int, G: int) -> pd.DataFrame:
     P["stack_faced"] = s1 / (s0 + s1).clip(1)
     # season-to-date per game for display / L5 hit rates computed elsewhere
     return P
+
+
+QB_START_K = 2      # starts' worth of the league-average starter's rushing share
+ROLE_SNAP = 0.20    # how fast a game stops counting as its snap share differs from now
+
+
+def _role_shares(P: pd.DataFrame, d: pd.DataFrame, season: int, G: int) -> None:
+    """Usage from games where the player had the role he has now.
+
+    QB: only starts count, shrunk to his rate in earlier seasons (average starter if none).  Relief appearances of two
+    snaps say nothing about how much he runs when he plays the whole game.
+    RB carries: games are weighted by how close the snap share was to the last two.
+    Both cut the error on this season's games; the same idea did not help targets."""
+    start = (d.position == "QB") & (d.attempts >= 0.5 * d.team_att)
+    pool = player_games(season)
+    pool = pool[(pool.gidx < G) & (pool.position == "QB") & (pool.attempts >= 0.5 * pool.team_att)]
+    s = d[start].copy()
+    if len(s) and len(pool):
+        s["w"] = _decay(s, SHARE_HL)
+        for col, num, den in (("car_share", "carries", "team_car"), ("rz_share", "rz_opp", "team_rz"),
+                              ("xtd_share", "xtd", "team_xtd")):
+            lg = pool[num].sum() / max(pool[den].sum(), 1e-9)
+            g = s.assign(n=s[num] * s.w, t=s[den] * s.w).groupby("player_id")[["n", "t", "w"]].sum()
+            prior = pd.Series(lg, index=g.index)
+            if col == "car_share":  # his own earlier seasons, not the average QB
+                c = data.qb_career(season).reindex(g.index)
+                own = (c.carries + lg * c.team_carries / c.starts * 4) / (c.team_carries * (1 + 4 / c.starts))
+                prior = own.fillna(lg)
+            v = (g.n / g.t.clip(1e-9) * g.w + prior * QB_START_K) / (g.w + QB_START_K)
+            P.loc[v.index, col] = v
+    r = d[d.position == "RB"].sort_values("gidx").copy()
+    if len(r):
+        sn = r.offense_pct.fillna(0.0)
+        now = sn.groupby(r.player_id).transform(lambda x: x.iloc[-2:].mean())
+        w = r.ws * np.exp(-(sn - now).abs() / ROLE_SNAP)
+        g = pd.DataFrame(dict(pid=r.player_id, n=r.carries * w, t=r.team_car * w)).groupby("pid").sum()
+        v = g.n / g.t.clip(1e-9)
+        P.loc[v.index, "car_share"] = v
 
 
 def current_team(season: int, week: int) -> pd.Series:

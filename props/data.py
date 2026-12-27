@@ -115,6 +115,25 @@ def stats(season: int) -> pd.DataFrame:
 
 
 @lru_cache(maxsize=None)
+def qb_career(season: int) -> pd.DataFrame:
+    """QB rushing in starts over the three seasons before the two that stats() covers."""
+    frames = []
+    for y in range(season - 4, season - 1):
+        s = _try("stats", y)
+        if s is None:
+            continue
+        s = s[s.season_type.isin(["REG", "POST"])]
+        t = s.groupby(["week", "team"])[["attempts", "carries"]].sum().add_prefix("team_").reset_index()
+        s = s[s.position == "QB"].merge(t, on=["week", "team"])
+        frames.append(s[s.attempts >= 0.5 * s.team_attempts])
+    if not frames:
+        return pd.DataFrame(columns=["carries", "team_carries", "rushing_yards", "starts"])
+    d = pd.concat(frames)
+    g = d.groupby("player_id")
+    return g[["carries", "team_carries", "rushing_yards"]].sum().assign(starts=g.size())
+
+
+@lru_cache(maxsize=None)
 def pbp(season: int) -> pd.DataFrame:
     cols = ["game_id", "play_id", "season", "week", "posteam", "defteam", "home_team",
             "away_team", "play_type", "pass", "rush", "qb_dropback", "sack", "xpass", "pass_oe",

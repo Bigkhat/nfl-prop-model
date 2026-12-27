@@ -190,14 +190,7 @@ def grade(week_doc: dict, season: int, week: int) -> None:
         a = st.loc[pid]
         if isinstance(a, pd.DataFrame):
             a = a.iloc[0]
-        if o["stat"] == "anytime_td":
-            val = float(a.rushing_tds + a.receiving_tds)
-        elif o["stat"] == "rush_rec_yds":
-            val = float(a.rushing_yards + a.receiving_yards)
-        elif o["stat"] == "pass_rush_yds":
-            val = float(a.passing_yards + a.rushing_yards)
-        else:
-            val = float(a[STAT_COL[o["stat"]]])
+        val = _actual(a, o["stat"])
         o["actual"] = val
         if val == o["line"]:
             o["result"] = "push"
@@ -234,20 +227,27 @@ def _profit(price, result):
     return 0.0
 
 
+def _actual(a, stat):
+    if stat == "anytime_td":
+        return float(a.rushing_tds + a.receiving_tds)
+    if stat == "rush_rec_yds":
+        return float(a.rushing_yards + a.receiving_yards)
+    if stat == "pass_rush_yds":
+        return float(a.passing_yards + a.rushing_yards)
+    return float(a[STAT_COL[stat]])
+
+
 def season_record(season: int) -> dict:
-    rec = {}
-    for f in sorted(WEEKS.glob(f"{season}_*.json")):
-        doc = json.loads(f.read_text())
-        offers = {o["key"]: o for o in doc.get("offers", [])}
-        for p in doc.get("picks", []):
-            if p["scope"] != "week":
+    """Record per list, from results.json (every pick posted, nothing dropped)."""
+    path, rec = WEEKS / "results.json", {}
+    for w in json.loads(path.read_text())["weeks"] if path.exists() else []:
+        for p in w["picks"] if w["season"] == season else []:
+            if p["result"] not in ("win", "loss", "push"):
                 continue
-            o = offers.get(p["key"])
-            if not o or o.get("result") not in ("win", "loss", "push"):
-                continue
-            r = rec.setdefault(p["list"], dict(win=0, loss=0, push=0, units=0.0))
-            r[o["result"]] += 1
-            r["units"] += _profit(o["price"], o["result"])
+            for name in p["lists"]:
+                r = rec.setdefault(name, dict(win=0, loss=0, push=0, units=0.0))
+                r[p["result"]] += 1
+                r["units"] += p["units"]
     for r in rec.values():
         n = r["win"] + r["loss"]
         r["hit_rate"] = r["win"] / n if n else None
@@ -256,28 +256,53 @@ def season_record(season: int) -> dict:
 
 
 def write_results(season: int) -> None:
-    """site/weeks/results.json: every week-level pick in finished games, with its result.
-    Picks are as they stood at the last update before each kickoff."""
+    """site/weeks/results.json: every week-level pick ever posted for finished games.
+
+    Taken from the pick log, so a pick stays on the record at the price it was first
+    posted even if later news or a line move took it off the page.  If the line moved
+    and the same bet was posted again, only the first one counts."""
     path = WEEKS / "results.json"
     old = json.loads(path.read_text())["weeks"] if path.exists() else []
     weeks = [w for w in old if w["season"] != season]
+    st = data.stats(season)
+    st = st[st.season == season]
+    names = st.sort_values("week").groupby("player_id").tail(1).set_index("player_id")
     for f in WEEKS.glob(f"{season}_*.json"):
         doc = json.loads(f.read_text())
         if doc.get("synthetic"):
             continue
         games = {g["id"]: g for g in doc["games"] if g["status"] == "final"}
         offers = {o["key"]: o for o in doc.get("offers", [])}
-        rows: dict = {}
-        for p in doc.get("picks", []):
-            o, g = offers.get(p["key"]), games.get(p["game_id"])
-            if p["scope"] != "week" or not o or not g:
+        box = st[st.week == doc["week"]].drop_duplicates("player_id").set_index("player_id")
+        posted = set(box.game_id)
+        log = doc.get("pick_log") or [dict(offers[p["key"]], list=p["list"]) for p in doc.get("picks", [])
+                                      if p["scope"] == "week" and p["key"] in offers]
+        rows, counted = {}, set()
+        for e in sorted(log, key=lambda e: e.get("first_seen") or ""):
+            g = games.get(e["game_id"])
+            pid, stat, side, line = e["key"].split("|")
+            line = float(line)
+            if not g or (pid, stat, side, e["list"]) in counted:
                 continue
-            r = rows.setdefault(p["key"], dict(
-                {k: o.get(k) for k in ("player", "team", "position", "stat", "side", "line", "price", "book",
-                                       "alt", "p", "ev", "actual")},
-                result=o.get("result") or "pending", units=_profit(o["price"], o.get("result")),
-                game=f"{g['away']} @ {g['home']}", kickoff=g["kickoff"], score=g["score"], lists=[]))
-            r["lists"].append(p["list"])
+            counted.add((pid, stat, side, e["list"]))
+            if e["key"] in rows:
+                rows[e["key"]]["lists"].append(e["list"])
+                continue
+            o, who = offers.get(e["key"], {}), names.loc[pid] if pid in names.index else None
+            get = lambda k, c: e.get(k) or o.get(k) or (who[c] if who is not None else None)
+            val = _actual(box.loc[pid], stat) if pid in box.index else None
+            if g["id"] not in posted:
+                res = "pending"
+            elif val is None:
+                res = "void"
+            else:
+                res = "push" if val == line else "win" if (val > line) == (side == "over") else "loss"
+            rows[e["key"]] = dict(
+                player=get("player", "player_display_name"), team=get("team", "team"),
+                position=get("position", "position"), stat=stat, side=side, line=line, price=e["price"],
+                book=e["book"], alt=bool(e.get("alt") or o.get("alt")), p=e["p"], actual=val, result=res,
+                units=_profit(e["price"], res), game=f"{g['away']} @ {g['home']}", kickoff=g["kickoff"],
+                score=g["score"], posted=e.get("first_seen"), lists=[e["list"]])
         if rows:
             weeks.append(dict(season=season, week=doc["week"], label=doc["label"],
                               picks=sorted(rows.values(), key=lambda r: (r["kickoff"] or "", -r["p"]))))
@@ -330,18 +355,19 @@ def write_week(season, week, games, env_by_game, injuries, meta, sims, ranked_we
             doc["picks"] += _picks(rk, gid)
     # pick log: price/probability when each week-level pick was FIRST recommended
     log = list(prev.get("pick_log", [])) if prev else []
-    seen = {e["key"] for e in log}
+    seen = {(e["key"], e["list"]) for e in log}
     odds_time = {g["id"]: g.get("odds_time") for g in doc["games"]}
     by_key = {o["key"]: o for o in doc["offers"]}
     for p in doc["picks"]:
-        if p["scope"] != "week" or p["key"] in seen or p["game_id"] not in projected:
+        if p["scope"] != "week" or (p["key"], p["list"]) in seen or p["game_id"] not in projected:
             continue
         o = by_key.get(p["key"])
         if o:
-            seen.add(p["key"])
+            seen.add((p["key"], p["list"]))
             log.append(dict(key=p["key"], game_id=p["game_id"], list=p["list"], first_seen=now.isoformat(),
                             odds_time=odds_time.get(p["game_id"]), price=o["price"], book=o["book"],
-                            p=o["p"], p_market=o["p_market"]))
+                            p=o["p"], p_market=o["p_market"], ev=o["ev"],
+                            **{k: o.get(k) for k in ("player", "team", "position", "alt")}))
     doc["pick_log"] = log
     grade(doc, season, week)
     doc["has_odds"] = bool(doc["offers"])
