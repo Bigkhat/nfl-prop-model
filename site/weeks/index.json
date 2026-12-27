@@ -6,7 +6,7 @@
    "label": "Week 16",
    "file": "2026_16.json",
    "n_games": 16,
-   "updated": "2026-12-27T16:07:57.597120+00:00"
+   "updated": "2026-12-27T16:17:54.260391+00:00"
   },
   {
    "season": 2026,
@@ -21,40 +21,40 @@
   "season": 2026,
   "week": 16
  },
- "updated": "2026-12-27T16:07:57.597120+00:00",
+ "updated": "2026-12-27T16:17:54.260391+00:00",
  "record": {
   "2026": {
-   "best_bets": {
-    "win": 14,
-    "loss": 4,
-    "push": 0,
-    "units": 8.334,
-    "hit_rate": 0.778,
-    "roi": 0.463
-   },
    "likeliest": {
-    "win": 25,
-    "loss": 18,
-    "push": 0,
-    "units": -0.763,
-    "hit_rate": 0.581,
-    "roi": -0.018
-   },
-   "best_value": {
-    "win": 19,
+    "win": 29,
     "loss": 23,
     "push": 0,
-    "units": -0.247,
-    "hit_rate": 0.452,
-    "roi": -0.006
+    "units": -2.874,
+    "hit_rate": 0.558,
+    "roi": -0.055
+   },
+   "best_bets": {
+    "win": 23,
+    "loss": 9,
+    "push": 0,
+    "units": 9.832,
+    "hit_rate": 0.719,
+    "roi": 0.307
    },
    "best_alts": {
-    "win": 6,
-    "loss": 3,
+    "win": 11,
+    "loss": 9,
     "push": 0,
-    "units": 3.198,
-    "hit_rate": 0.667,
-    "roi": 0.355
+    "units": 2.393,
+    "hit_rate": 0.55,
+    "roi": 0.12
+   },
+   "best_value": {
+    "win": 26,
+    "loss": 29,
+    "push": 0,
+    "units": 6.766,
+    "hit_rate": 0.473,
+    "roi": 0.123
    }
   }
  },
