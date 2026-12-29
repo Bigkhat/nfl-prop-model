@@ -1,10 +1,12 @@
 {
- "model_weight": 0.4,
+ "model_weight": 0.5,
  "cal": {
-  "a": 1.0,
-  "b": 0.0
+  "a": 0.9693942111310171,
+  "b": -0.028466338929996636,
+  "a_fit": 0.8846188844408256,
+  "b_fit": -0.10731557862104926
  },
- "n": 0,
+ "n": 565,
  "history": [
   {
    "date": "2026-12-22",
@@ -13,16 +15,63 @@
    "a": 1.0,
    "b": 0.0,
    "clv_avg": null
+  },
+  {
+   "date": "2026-12-29",
+   "n": 565,
+   "model_weight": 0.5,
+   "weights": {
+    "receiving": 0.1295336787564767,
+    "rush_pass": 0.5
+   },
+   "a": 0.9693942111310171,
+   "b": -0.028466338929996636,
+   "clv_avg": -0.023690721649484537
   }
  ],
- "updated": "2026-12-22T10:30:03.702831+00:00",
+ "updated": "2026-12-29T15:54:55.406819+00:00",
  "clv": {
-  "n": 0,
-  "avg": null,
-  "beat_close": null
+  "n": 97,
+  "avg": -0.023690721649484537,
+  "beat_close": 0.27835051546391754
  },
  "notes": [
-  "calibration waiting for data (0/150)",
-  "model weight held at 0.40 until 200 graded lines (0 so far)"
- ]
+  "calibration a=0.969 b=-0.028",
+  "receiving: model weight 0.20 -> 0.13 (best fit 0.00, n=272)",
+  "rush_pass: model weight 0.40 -> 0.50 (best fit 0.80, n=293)"
+ ],
+ "weights": {
+  "receiving": 0.1295336787564767,
+  "rush_pass": 0.5
+ },
+ "groups": {
+  "receiving": {
+   "n": 272,
+   "fit": 0.0
+  },
+  "rush_pass": {
+   "n": 293,
+   "fit": 0.8
+  }
+ },
+ "metrics": {
+  "logloss_model": 0.6882538901949454,
+  "logloss_market": 0.68479480379932,
+  "logloss_blend": 0.6784244608597669,
+  "over_rate": 0.45486725663716815,
+  "model_mean": 0.4826939109819932,
+  "market_mean": 0.4987469026548673,
+  "by_stat": {
+   "rec_yds": 146,
+   "receptions": 126,
+   "rush_yds": 74,
+   "rush_att": 48,
+   "rush_rec_yds": 39,
+   "pass_rush_yds": 28,
+   "pass_cmp": 28,
+   "pass_att": 28,
+   "pass_yds": 27,
+   "pass_tds": 21
+  }
+ }
 }
