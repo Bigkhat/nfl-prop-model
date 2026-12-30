@@ -37,9 +37,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      # Take the newest main, not the commit from when the run was queued: GitHub can hold
+      # a run for hours, and an earlier run may have saved in the meantime.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -47,7 +51,7 @@ jobs:
       - run: pip install -r requirements.txt
 
       # nflverse downloads + the per-game odds cache persist between runs
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v5
         with:
           path: |
             data/*.csv
@@ -75,13 +79,29 @@ jobs:
           ODDS_PREVIEW: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[early lines]')) || github.event.inputs.preview == 'true' }}
         run: python run.py update --odds ${{ github.event.inputs.odds || 'api' }}
 
+      # Saved right away, even if a later step fails, so paid odds are never pulled twice
+      - uses: actions/cache/save@v5
+        if: always()
+        with:
+          path: |
+            data/*.csv
+            data/*.parquet
+            data/odds_cache
+          key: data-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Commit site data
         run: |
           git config user.name "props-bot"
           git config user.email "props-bot@users.noreply.github.com"
           git add site/weeks data/calibration.json data/learning.json data/market_center.json output/backtest.txt 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Update props $(date -u +%Y-%m-%dT%H:%MZ)"
-          git push
+          # someone else saved first: put this update on top (its data is newer) and try again
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && exit 0
+            sleep $((i * 3))
+            git pull --rebase -X theirs origin main || git rebase --abort
+          done
+          exit 1
 
       - uses: actions/upload-pages-artifact@v3
         with:
